@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="0.5" cy="0.38" r="0.75">
+      <stop offset="0" stop-color="#23201b"/>
+      <stop offset="0.6" stop-color="#0d0c0a"/>
+      <stop offset="1" stop-color="#030303"/>
+    </radialGradient>
+    <!-- polished gold: alternating bright and dark bands read as metal -->
+    <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="96" y1="84" x2="416" y2="428">
+      <stop offset="0" stop-color="#6b4709"/>
+      <stop offset="0.14" stop-color="#c8922a"/>
+      <stop offset="0.27" stop-color="#fff4c2"/>
+      <stop offset="0.36" stop-color="#e2b54a"/>
+      <stop offset="0.5" stop-color="#7d560f"/>
+      <stop offset="0.63" stop-color="#d9a940"/>
+      <stop offset="0.74" stop-color="#fff0b0"/>
+      <stop offset="0.86" stop-color="#b9862a"/>
+      <stop offset="1" stop-color="#5e3e08"/>
+    </linearGradient>
+    <linearGradient id="metal2" gradientUnits="userSpaceOnUse" x1="140" y1="200" x2="380" y2="330">
+      <stop offset="0" stop-color="#9b6d18"/>
+      <stop offset="0.3" stop-color="#f6dc8a"/>
+      <stop offset="0.5" stop-color="#fffbe6"/>
+      <stop offset="0.7" stop-color="#e0b44c"/>
+      <stop offset="1" stop-color="#8e6214"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3d98a" stop-opacity=".85"/>
+      <stop offset=".5" stop-color="#7a5512" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#f3d98a" stop-opacity=".75"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd877" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#ffd877" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="moon">
+      <rect width="512" height="512" fill="#000"/>
+      <circle cx="252" cy="172" r="36" fill="#fff"/>
+      <circle cx="270" cy="158" r="30" fill="#000"/>
+    </mask>
+      <linearGradient id="airgold" gradientUnits="userSpaceOnUse" x1="142" y1="0" x2="374" y2="0">
+      <stop offset="0" stop-color="#a87a22" stop-opacity="0"/>
+      <stop offset="0.2" stop-color="#e6bf5c" stop-opacity="1"/>
+      <stop offset="0.45" stop-color="#fff5d0" stop-opacity="1"/>
+      <stop offset="0.62" stop-color="#f2d27c" stop-opacity="1"/>
+      <stop offset="0.8" stop-color="#c89634" stop-opacity="1"/>
+      <stop offset="1" stop-color="#8e6214" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#bg)"/>
+  <rect x="19" y="19" width="474" height="474" rx="101" fill="none" stroke="url(#rim)" stroke-width="2.5"/>
+  <circle cx="256" cy="256" r="196" fill="url(#glow)"/>
+  <!-- the ring: a thick polished band with bevelled edges -->
+  <circle cx="256" cy="256" r="150" fill="none" stroke="url(#metal)" stroke-width="42"/>
+  <circle cx="256" cy="256" r="171" fill="none" stroke="#3b2805" stroke-opacity=".75" stroke-width="1.5"/>
+  <circle cx="256" cy="256" r="129" fill="none" stroke="#3b2805" stroke-opacity=".7" stroke-width="2"/>
+  <circle cx="256" cy="256" r="163" fill="none" stroke="#fff8dc" stroke-opacity=".35" stroke-width="2"/>
+  <!-- moon inside the ring -->
+  <rect width="512" height="512" fill="url(#metal2)" mask="url(#moon)"/>
+  <!-- a current of warm air; the middle line carries one soft heartbeat -->
+  <g fill="none" stroke="url(#airgold)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M150 252 C 172 252 182 242 198 242 C 214 242 222 262 238 262 C 254 262 262 242 278 242 C 294 242 302 262 318 262 C 334 262 342 252 362 252"
+          stroke-width="5" stroke-opacity=".75"/>
+    <path d="M146 294 C 168 294 178 294 190 290 C 200 287 206 270 216 270 C 226 270 230 306 242 306 C 252 306 256 294 266 294
+             C 280 294 286 282 300 282 C 314 282 320 304 334 304 C 348 304 354 294 372 294"
+          stroke-width="9"/>
+    <path d="M162 336 C 182 336 192 326 208 326 C 224 326 232 346 248 346 C 264 346 272 326 288 326 C 304 326 312 346 328 346 C 340 346 348 336 356 336"
+          stroke-width="5" stroke-opacity=".75"/>
+  </g>
+</svg>
