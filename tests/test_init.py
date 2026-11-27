@@ -189,12 +189,13 @@ async def test_carries_on_after_reload(hass: HomeAssistant, entry, freezer: Froz
     assert temps[-1].data["temperature"] == 80
 
 
-async def test_switch_off_turns_bed_off(hass: HomeAssistant, entry) -> None:
+async def test_switch_off_turns_bed_off(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
     async_mock_service(hass, "climate", "set_temperature")
     async_mock_service(hass, "climate", "set_fan_mode")
     modes = async_mock_service(hass, "climate", "set_hvac_mode")
     await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
     fake_bed(hass, "heat")
+    freezer.tick(dt.timedelta(seconds=5))
     await hass.services.async_call("switch", "turn_off", {"entity_id": switch_id(hass)}, blocking=True)
     await hass.async_block_till_done()
     assert modes[-1].data["hvac_mode"] == "off"
@@ -473,3 +474,16 @@ async def test_last_run_kept(hass: HomeAssistant, entry, freezer: FrozenDateTime
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.sleep_climate_alex_phase").attributes["last_reason"] == "finished"
+
+
+async def test_double_tap_ignored(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    """A double tap on the button (on, then off within 3 s) keeps the program running."""
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    modes = async_mock_service(hass, "climate", "set_hvac_mode")
+    await hass.services.async_call("switch", "toggle", {"entity_id": switch_id(hass)}, blocking=True)
+    freezer.tick(dt.timedelta(seconds=1))
+    await hass.services.async_call("switch", "toggle", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(switch_id(hass)).state == "on"
+    assert not [c for c in modes if c.data["hvac_mode"] == "off"]

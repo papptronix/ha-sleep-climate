@@ -7,13 +7,14 @@
 //   chart: true           # optional: false shows just the status and the controls
 //   name: Alex's bed      # optional
 //
-// Press and hold any tile of a Night program switch (set its hold_action to "none") to open the bed's controls in a
-// sheet; a tap keeps the tile's own action. A card can also open them with
+// The usual way to use it is a button: a tile (or button card) for the Night program switch with tap_action toggle and
+// hold_action none. A tap starts tonight's program and the pop-up shows tonight's program on that phone; pressing and
+// holding the button opens the bed's controls in a sheet. The card below is optional. A card can also open them with
 // tap_action: {action: fire-dom-event, sleep_climate_controls: switch.…}.
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.2.2";
+const VERSION = "0.2.3";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -103,6 +104,19 @@ function wordsHtml(run, { notePending } = {}) {
   return changes.length
     ? `<ul class="ch">${changes.map((c) => `<li>${esc(c.short || c.why)}</li>`).join("")}</ul>` + foot
     : `<p class="muted">${run.plan_used ? "Your normal program tonight: nothing in your recent Oura data calls for a change." : "Your normal program (no fresh Oura plan)."}</p>`;
+}
+
+// Tonight's steps: label, start, temperature and fan, with the difference from normal.
+function stepsHtml(run, unit, lang, current = -1) {
+  const unitStep = unit === "°C" ? 0.5 : 1;
+  const time = (t) => new Date(t).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
+  return (run.schedule || []).map((s, i) => {
+    const nt = num(s.normal_temp), dt = nt !== null && nt !== Number(s.temp) ? Number(s.temp) - nt : 0;
+    const nf = num(s.normal_fan), df = nf !== null && s.fan !== null && nf !== Number(s.fan) ? Number(s.fan) - nf : 0;
+    return `<tr><td class="${current === i ? "on" : ""}">${esc(s.label)}</td><td>${esc(time(s.start))}</td>
+      <td class="r">${fmtTemp(Number(s.temp), unitStep)}${dt ? `<span class="dlt">${dt > 0 ? "+" : ""}${Math.round(dt * 10) / 10}</span>` : ""}</td>
+      <td class="r">${s.fan === null || s.fan === undefined ? "" : `${s.fan}%${df ? `<span class="dlt">${df > 0 ? "+" : ""}${df}</span>` : ""}`}</td></tr>`;
+  }).join("");
 }
 
 const notePending = (d) => !!(d && d.running && d.run.note_pending && Date.now() - ms(d.run.started) < NOTE_WAIT);
@@ -342,15 +356,8 @@ class SleepClimateCard extends HTMLElement {
     // While the AI note is on its way, look again shortly (its arrival also updates the phase sensor).
     clearTimeout(this._noteTimer);
     if (notePending(d)) this._noteTimer = setTimeout(() => { this._key = null; this._maybeFetch(); }, 3000);
-    const unitStep = d.unit === "°C" ? 0.5 : 1;
     const cur = this._current();
-    $(".steps table").innerHTML = (run.schedule || []).map((s, i) => {
-      const nt = num(s.normal_temp), dt = nt !== null && nt !== Number(s.temp) ? Number(s.temp) - nt : 0;
-      const nf = num(s.normal_fan), df = nf !== null && s.fan !== null && nf !== Number(s.fan) ? Number(s.fan) - nf : 0;
-      return `<tr><td class="${cur && cur.i === i ? "on" : ""}">${esc(s.label)}</td><td>${esc(this._time(s.start))}</td>
-        <td class="r">${fmtTemp(Number(s.temp), unitStep)}${dt ? `<span class="dlt">${dt > 0 ? "+" : ""}${Math.round(dt * 10) / 10}</span>` : ""}</td>
-        <td class="r">${s.fan === null || s.fan === undefined ? "" : `${s.fan}%${df ? `<span class="dlt">${df > 0 ? "+" : ""}${df}</span>` : ""}`}</td></tr>`;
-    }).join("");
+    $(".steps table").innerHTML = stepsHtml(run, d.unit, this._lang(), cur ? cur.i : -1);
     this._draw();
   }
 
@@ -588,6 +595,7 @@ function openPopup(h, d) {
       <div class="key"><span><i class="k1"></i>Tonight</span>${d.run.plan_used ? `<span><i class="k2"></i>Normal</span>` : ""}</div>
       ${chartSvg(d.run, { height: 130, lang, now: true })}
       <div class="words">${wordsHtml(d.run, { notePending: notePending(d) })}</div>
+      <details class="steps"><summary>Tonight's steps</summary><table>${stepsHtml(d.run, d.unit, lang)}</table></details>
       <button class="ok">OK</button>
     </div></div>`;
   const close = () => { clearInterval(poll); host.remove(); };
@@ -675,7 +683,7 @@ const HOLD = 450, MOVE = 10;
 function nightTile(e) {
   const h = hassNow();
   for (const n of e.composedPath ? e.composedPath() : []) {
-    if (n && n.tagName === "HUI-TILE-CARD") {
+    if (n && (n.tagName === "HUI-TILE-CARD" || n.tagName === "HUI-BUTTON-CARD")) {
       const id = n._config && n._config.entity;
       return id && h && h.entities && h.entities[id] && h.entities[id].platform === "sleep_climate" && id.startsWith("switch.") ? id : null;
     }

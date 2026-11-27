@@ -33,63 +33,71 @@ New adapters are small: see [Adding a device](#adding-a-device).
 5. Enter your **normal program**: what you run on an ordinary night, without any changes. On a BedJet that is the
    biorhythm you usually use; copy its steps from the BedJet app. Each phase has a temperature, a fan speed (beds with a
    fan) and a length. The late night has no length: it runs until the program has to wake you.
+6. Add your **Night program button** to a dashboard: see [Using it](#using-it-one-button).
 
 Each Oura account is one sleeper. For two people, add the integration twice, each with their own Oura sign-in and
 their own side of the bed.
 
-## Using it
+## Using it: one button
 
-Turn on **Night program** at bedtime: from the card, a dashboard tile, an automation (for example when the bedroom TV
-turns off), or a voice assistant.
-
-### The card
-
-Add the **Sleep Climate** card to a dashboard (it is loaded for you; no resource to add):
-
-```yaml
-type: custom:sleep-climate-card
-entity: switch.sleep_climate_alex_night_program
-controls: true   # optional: hide the bed's controls with false
-```
-
-- **Chart:** tonight's temperatures (solid) against your normal program (dashed). Warmer or cooler steps are shaded and
-  labelled with the difference. Before you start, it shows the program you'd get if you started now.
-- **Why:** one line per change, with links to the studies behind it. **Steps** lists every phase with its time,
-  temperature and fan.
-- **Controls:** work with any bed: temperature − / +, fan − / + (or the bed's own fan modes), its modes and presets
-  (a BedJet shows Turbo, not its saved biorhythms), and Off. During a program a change holds for the step running
-  now, and the card says when the program takes over again. **Back to plan** sets the step as planned. Turning the bed
-  off ends the program.
-- The ⚙︎ button opens the settings (admins).
-
-### A tile instead of the card
-
-Prefer a plain tile on your dashboard? Add a tile for the Night program switch with `hold_action: none`: a tap starts
-or ends tonight's program (and the pop-up shows), and **pressing and holding the tile opens the bed's controls** in a
-sheet. The sheet opens while your finger is still down, so a long press can never come out as a tap.
+Add a button for your **Night program** to a dashboard (Edit dashboard → Add card → Tile, pick
+`switch.sleep_climate_<name>_night_program`), or paste this:
 
 ```yaml
 type: tile
 entity: switch.sleep_climate_alex_night_program
+name: Alex's bed
+tap_action:
+  action: toggle
+icon_tap_action:
+  action: toggle
 hold_action:
   action: none
 icon_hold_action:
   action: none
 ```
 
-Any card can open the same controls with `tap_action: {action: fire-dom-event, sleep_climate_controls: switch.…}`.
-The card itself takes `chart: false` to show just the status and the controls.
+1. **Tap it at bedtime.** Tonight's program starts, and a pop-up shows it on your phone: a small chart of tonight
+   against your normal program, what changes and why (written by AI if you pick one in the settings), the studies
+   behind it, and tonight's steps. Tap OK and go to sleep.
+2. **Press and hold it** for the bed's controls: temperature − / +, fan − / + (or the bed's own fan modes), its modes
+   and presets (a BedJet shows Turbo, not its saved biorhythms), and off. During a program a change holds for the step
+   running now, and the sheet says when the program takes over again; **Back to plan** sets the step as planned. The
+   sheet opens while your finger is still down, so a long press never comes out as a tap.
+3. **Tap it again** to end the program early (the bed switches off). A second tap within 3 seconds of starting is
+   ignored, so a double tap can't start and end it.
+
+A button card works the same way. Each sleeper gets their own button; the pop-up shows on the phone or browser that
+started the program (everyone's, if an automation or a voice assistant started it), and opening the app later while
+the program runs shows it once.
+
+You can also start the program from an automation (for example when the bedroom TV turns off) or a voice assistant:
+it's an ordinary switch.
 
 ### Pop-up and AI note
 
-When a program starts, a pop-up shows tonight's chart and what changes, on the phone or browser that started it
-(everyone's, if an automation started it). Opening the app later while the program runs shows it too, once.
-
 Pick an **AI task** in the settings (any provider you've set up in Home Assistant: OpenAI, Anthropic, Google, a local
-model) and the pop-up and the card add one or two sentences on what changes tonight and why. The note is written in
-the background and never holds up the bed; without an AI task, or if it doesn't answer within 30 seconds, the plan's
-own short lines are shown. Only tonight's plan is sent: the steps against your normal program, the changes and their
-reasons, the end time, and the sleeper's name as you entered it.
+model) and the pop-up adds one or two sentences on what changes tonight and why. The note is written in the
+background and never holds up the bed; without an AI task, or if it doesn't answer within 30 seconds, the plan's own
+short lines are shown. Only tonight's plan is sent: the steps against your normal program, the changes and their
+reasons, the end time, and the sleeper's name as you entered it. The pop-up can be turned off in the same settings.
+
+### The card (optional)
+
+If you'd rather see tonight's plan on the dashboard all the time, add the **Sleep Climate** card (loaded for you; no
+resource to add):
+
+```yaml
+type: custom:sleep-climate-card
+entity: switch.sleep_climate_alex_night_program
+controls: true   # optional: false hides the bed's controls
+chart: true      # optional: false shows just the status and the controls
+```
+
+It shows the chart (warmer or cooler steps shaded and labelled; before you start, the program you'd get if you
+started now), the reasons with their studies, the steps, the same controls as the hold sheet, and a ⚙︎ button to the
+settings (admins). Any card can open the controls sheet with
+`tap_action: {action: fire-dom-event, sleep_climate_controls: switch.…}`.
 
 ### Settings
 

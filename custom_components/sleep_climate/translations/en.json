@@ -104,7 +104,7 @@
       "user_rejected_authorize": "The Oura sign-in was cancelled."
     },
     "create_entry": {
-      "default": "Set up. Turn on the night program switch at bedtime."
+      "default": "Set up. Add a tile for the Night program switch to a dashboard (tap action: toggle; hold action: none). Tap it at bedtime to start tonight's program and see it in a pop-up; press and hold it for the bed's controls."
     }
   },
   "options": {

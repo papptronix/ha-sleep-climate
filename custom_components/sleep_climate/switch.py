@@ -1,13 +1,19 @@
 """The night program switch: on = tonight's program is running."""
 from __future__ import annotations
 
+import datetime as dt
+import logging
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .entity import SleepClimateEntity
+
+_LOGGER = logging.getLogger(__name__)
+DOUBLE_TAP = dt.timedelta(seconds=3)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
@@ -33,4 +39,10 @@ class NightProgramSwitch(SleepClimateEntity, SwitchEntity):
         await self.data.runner.async_start(self._context)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        run = self.data.runner.run
+        # A double tap on the button must not start the program and end it again: an "off" within a few seconds
+        # of the start is ignored.
+        if run and dt_util.now() - dt_util.parse_datetime(run["started"]) < DOUBLE_TAP:
+            _LOGGER.info("%s: off right after the start ignored (a double tap)", self._entry.title)
+            return
         await self.data.runner.async_stop("switched off", turn_off=True)
