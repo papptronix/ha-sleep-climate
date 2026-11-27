@@ -1,5 +1,15 @@
 <img src="custom_components/sleep_climate/brand/logo@2x.png" alt="Sleep Climate" width="420">
 
+[![Release](https://img.shields.io/github/v/release/papptronix/ha-sleep-climate?color=c8922a&label=release)](https://github.com/papptronix/ha-sleep-climate/releases/latest)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.1%2B-41BDF5?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
+[![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5?logo=homeassistantcommunitystore&logoColor=white)](https://hacs.xyz/)
+[![License: MIT](https://img.shields.io/github/license/papptronix/ha-sleep-climate?color=c8922a)](LICENSE)
+
+[![hassfest](https://github.com/papptronix/ha-sleep-climate/actions/workflows/hassfest.yml/badge.svg)](https://github.com/papptronix/ha-sleep-climate/actions/workflows/hassfest.yml)
+[![HACS validation](https://github.com/papptronix/ha-sleep-climate/actions/workflows/hacs.yml/badge.svg)](https://github.com/papptronix/ha-sleep-climate/actions/workflows/hacs.yml)
+[![Tests](https://github.com/papptronix/ha-sleep-climate/actions/workflows/tests.yml/badge.svg)](https://github.com/papptronix/ha-sleep-climate/actions/workflows/tests.yml)
+[![Browser tests](https://github.com/papptronix/ha-sleep-climate/actions/workflows/browser-tests.yml/badge.svg)](https://github.com/papptronix/ha-sleep-climate/actions/workflows/browser-tests.yml)
+
 
 A Home Assistant integration that runs your bed heater or cooler through a night program and adjusts it every night
 from your Oura ring.
