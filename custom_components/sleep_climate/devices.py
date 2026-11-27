@@ -194,6 +194,11 @@ class BedJetBed(ClimateBed):
                 return e.entity_id
         return None
 
+    @property
+    def has_fan(self) -> bool:
+        # A BedJet always has one, even while its Bluetooth link is down and its state has no fan modes.
+        return True
+
     def remote_presets(self) -> list[str]:
         # A BedJet's other presets are its own saved programs ("biorhythms"), which would take over from this one.
         return [p for p in super().remote_presets() if str(p).lower() == "turbo"]

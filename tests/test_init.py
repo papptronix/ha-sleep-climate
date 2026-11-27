@@ -178,6 +178,7 @@ async def test_carries_on_after_reload(hass: HomeAssistant, entry, freezer: Froz
     async_mock_service(hass, "climate", "set_fan_mode")
     await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
     await hass.async_block_till_done()
+    fake_bed(hass, "heat")
     freezer.tick(dt.timedelta(hours=2))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -223,6 +224,8 @@ async def test_settings_menu(hass: HomeAssistant, entry) -> None:
 
 async def test_no_fan_bed_program_form(hass: HomeAssistant, entry) -> None:
     hass.states.async_set(BED, "off", {"hvac_modes": ["off", "auto"], "min_temp": 55, "max_temp": 115})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "program": program.preset("cool_pad", "°F")})
+    await hass.async_block_till_done()
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     early = result["data_schema"].schema["early"].schema.schema
@@ -277,3 +280,92 @@ async def test_card_data(hass: HomeAssistant, entry, hass_ws_client) -> None:
     assert [s["key"] for s in r["run"]["schedule"]] == list(program.PHASES)
     await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": "switch.nope"})
     assert not (await client.receive_json())["success"]
+
+
+async def test_restart_with_bed_switched_off(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    """Switched off while Home Assistant was down: the program ends and the bed is never turned back on."""
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    modes = async_mock_service(hass, "climate", "set_hvac_mode")
+    finished = []
+    hass.bus.async_listen("sleep_climate_finished", finished.append)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    fake_bed(hass, "off")
+    sent = len(modes)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(switch_id(hass)).state == "off"
+    assert len(modes) == sent  # nothing sent: not turned back on
+    assert finished and finished[-1].data["reason"] == "switched off by hand"
+
+
+async def test_failed_step_carries_on(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory, monkeypatch) -> None:
+    """A command that keeps failing skips that step; the program carries on and the next step is sent."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.sleep_climate import runner
+
+    monkeypatch.setattr(runner, "RETRY_S", 0)
+    temps = []
+    fail = {"on": False}
+
+    async def set_temperature(call):
+        if fail["on"]:
+            raise HomeAssistantError("Bluetooth link dropped")
+        temps.append(call.data["temperature"])
+
+    hass.services.async_register("climate", "set_temperature", set_temperature)
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    fake_bed(hass, "heat")
+    fail["on"] = True
+    ends = hass.states.get("sensor.sleep_climate_alex_phase").attributes["step_ends"]
+    freezer.move_to(dt.datetime.fromisoformat(ends) + dt.timedelta(seconds=1))  # ease: fails 3 times
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(switch_id(hass)).state == "on"
+    assert hass.states.get("sensor.sleep_climate_alex_phase").state == "ease"
+    fail["on"] = False
+    ends = hass.states.get("sensor.sleep_climate_alex_phase").attributes["step_ends"]
+    freezer.move_to(dt.datetime.fromisoformat(ends) + dt.timedelta(seconds=1))  # deep-sleep hours
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert temps[-1] == 80 and hass.states.get(switch_id(hass)).state == "on"
+
+
+async def test_unreachable_step_sent_when_back(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory, monkeypatch) -> None:
+    from custom_components.sleep_climate import runner
+
+    monkeypatch.setattr(runner, "UNAVAILABLE_WAIT_S", 0)
+    temps = async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    hass.states.async_set(BED, "unavailable", {})
+    ends = hass.states.get("sensor.sleep_climate_alex_phase").attributes["step_ends"]
+    freezer.move_to(dt.datetime.fromisoformat(ends) + dt.timedelta(seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert temps[-1].data["temperature"] == 100  # still the warm-up's: ease couldn't be sent
+    assert hass.states.get(switch_id(hass)).state == "on"
+    fake_bed(hass, "heat")  # back
+    await hass.async_block_till_done()
+    assert temps[-1].data["temperature"] == 90
+
+
+async def test_bedjet_offline_still_has_fan(hass: HomeAssistant, entry) -> None:
+    """A BedJet whose Bluetooth link is down still gets fan speeds in its program form."""
+    reg = er.async_get(hass)
+    reg.async_get_or_create("climate", "bedjet", "aa:bb", suggested_object_id="side")
+    hass.states.async_set("climate.side", "unavailable", {})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "climate_entity": "climate.side",
+                                                           "program": program.preset("cool_pad", "°F")})
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    assert [str(k) for k in result["data_schema"].schema["early"].schema.schema] == ["temp", "fan", "minutes"]

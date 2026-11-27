@@ -89,8 +89,10 @@ def _program(user: dict[str, Any], has_fan: bool) -> list[dict[str, Any]]:
     return program.validate(steps)
 
 
-def _has_fan(hass: HomeAssistant, entity_id: str) -> bool:
-    return device_for(hass, entity_id).has_fan
+def _has_fan(hass: HomeAssistant, entity_id: str, steps: list[dict[str, Any]] | None = None) -> bool:
+    """Whether to ask for fan speeds: the device has a fan, or (while it can't be reached) the program already has
+    them."""
+    return device_for(hass, entity_id).has_fan or bool(steps) and all(s.get("fan") is not None for s in steps)
 
 
 def _hhmm(value: str) -> str:
@@ -256,7 +258,7 @@ class OptionsFlow(OptionsFlowWithReload):
     async def async_step_program(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         o = self.config_entry.options
         unit = self.hass.config.units.temperature_unit
-        has_fan = _has_fan(self.hass, o[CONF_CLIMATE])
+        has_fan = _has_fan(self.hass, o[CONF_CLIMATE], o[CONF_PROGRAM])
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
@@ -298,7 +300,7 @@ class OptionsFlow(OptionsFlowWithReload):
             vol.Optional(CONF_TEMP_MAX, description={"suggested_value": o.get(CONF_TEMP_MAX)}): NumberSelector(
                 NumberSelectorConfig(min=4, max=120, step=0.5, mode=NumberSelectorMode.BOX)),
         }
-        if _has_fan(self.hass, o[CONF_CLIMATE]):
+        if _has_fan(self.hass, o[CONF_CLIMATE], o[CONF_PROGRAM]):
             schema.update({
                 vol.Required(CONF_FAN_MIN, default=o.get(CONF_FAN_MIN, DEFAULT_FAN_RANGE[0])): NumberSelector(
                     NumberSelectorConfig(min=0, max=100, step=5, unit_of_measurement="%", mode=NumberSelectorMode.BOX)),

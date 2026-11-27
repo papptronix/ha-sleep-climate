@@ -20,6 +20,7 @@ from .const import (
     CONF_PROGRAM,
     CONF_TEMP_MAX,
     CONF_TEMP_MIN,
+    DEFAULT_FAN_RANGE,
     DEFAULT_LENGTH,
     DOMAIN,
     HISTORY_DAYS,
@@ -51,13 +52,16 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def profile(self) -> dict[str, Any]:
         o = self.config_entry.options
         lo, hi = self.device.temp_limits()
+        # The device's state says whether it has a fan, but not while it is unreachable: a program saved with fan
+        # speeds says so too.
+        fan = self.device.has_fan or all(s.get("fan") is not None for s in o[CONF_PROGRAM])
         return {
             "normal": o[CONF_PROGRAM],
             "unit": self.hass.config.units.temperature_unit,
             "temp_min": o.get(CONF_TEMP_MIN, lo),
             "temp_max": o.get(CONF_TEMP_MAX, hi),
-            "fan_min": o.get(CONF_FAN_MIN) if self.device.has_fan else None,
-            "fan_max": o.get(CONF_FAN_MAX) if self.device.has_fan else None,
+            "fan_min": o.get(CONF_FAN_MIN, DEFAULT_FAN_RANGE[0]) if fan else None,
+            "fan_max": o.get(CONF_FAN_MAX, DEFAULT_FAN_RANGE[1]) if fan else None,
             "mornings": o.get(CONF_MORNINGS) or {},
             "length": o.get(CONF_LENGTH, DEFAULT_LENGTH),
         }

@@ -15,6 +15,7 @@ from functools import partial
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later, async_track_point_in_time, async_track_state_change_event
 from homeassistant.helpers.storage import Store
@@ -38,6 +39,8 @@ from .engine import program
 
 _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
+STEP_ATTEMPTS = 3  # a step's command is tried this many times
+RETRY_S = 20  # seconds between tries
 
 
 def _ampm(t: dt.datetime) -> str:
@@ -57,6 +60,7 @@ class NightRunner:
         self._off_timer: CALLBACK_TYPE | None = None
         self._unsub_state: CALLBACK_TYPE | None = None
         self._listeners: list[Callable[[], None]] = []
+        self._unsent: int | None = None  # a step that couldn't be sent: sent as soon as the device is back
 
     # ----- for entities -----
     @property
@@ -87,7 +91,8 @@ class NightRunner:
         o = self.entry.options
         length = int(o.get(CONF_LENGTH, DEFAULT_LENGTH))
         normal = o[CONF_PROGRAM]
-        plan = self.coordinator.data if self.coordinator.last_update_success else None
+        # The last plan, if it is fresh: a failed Oura check since (Oura briefly down) doesn't make it unusable.
+        plan = self.coordinator.data
         fresh = bool(plan) and (now - dt_util.parse_datetime(plan["computed"])) < dt.timedelta(hours=PLAN_FRESH_HOURS)
         fallback = program.fallback_mornings(o.get(CONF_MORNINGS), length)
         mornings = plan["mornings"] if fresh else fallback
@@ -136,6 +141,13 @@ class NightRunner:
             return
         if dt_util.now() >= dt_util.parse_datetime(saved["end"]):
             await self._store.async_remove()
+            return
+        if self.device.is_off:
+            # Switched off while Home Assistant was down: that ends the program. Never turn the bed back on.
+            await self._store.async_remove()
+            _LOGGER.info("%s: the device was switched off during the restart; program ended", self.entry.title)
+            self.hass.bus.async_fire(EVENT_FINISHED, {"entry_id": self.entry.entry_id, "name": self.entry.title,
+                                                      "reason": "switched off by hand", "started": saved["started"]})
             return
         self.run = saved
         _LOGGER.info("%s: carrying on with tonight's program after a restart", self.entry.title)
@@ -256,23 +268,35 @@ class NightRunner:
         self._start(self._finish("finished", turn_off=True))
 
     async def _run_step(self, i: int) -> None:
+        """Send step i. A device that can't be reached, or a command that fails (a Bluetooth link dropping), skips
+        this step: the program carries on and the next step tries again."""
         sched = self.run["schedule"]
         step = sched[i]
         end = dt_util.parse_datetime(step["end"])
-        try:
-            if not await self.device.async_wait_available(UNAVAILABLE_WAIT_S):
-                await self._finish("the device can't be reached", turn_off=False)
+        self._unsent = i
+        for attempt in range(1, STEP_ATTEMPTS + 1):
+            try:
+                if not await self.device.async_wait_available(UNAVAILABLE_WAIT_S):
+                    _LOGGER.warning("%s: the device can't be reached; step %s is sent when it is back", self.entry.title,
+                                    step["key"])
+                    break
+                minutes = max(1, round((end - dt_util.now()).total_seconds() / 60))
+                await self.device.async_apply(step, minutes, last=i == len(sched) - 1)
+                self._unsent = None
+                break
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                _LOGGER.warning("%s: couldn't send step %s (attempt %s of %s)", self.entry.title, step["key"], attempt,
+                                STEP_ATTEMPTS, exc_info=True)
+                if attempt < STEP_ATTEMPTS:
+                    await asyncio.sleep(RETRY_S)
+            if not self.running:
                 return
-            minutes = max(1, round((end - dt_util.now()).total_seconds() / 60))
-            await self.device.async_apply(step, minutes, last=i == len(sched) - 1)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            _LOGGER.exception("%s: couldn't send step %s to the device", self.entry.title, step["key"])
-            await self._finish("error", turn_off=False)
-            return
         if not self.running:
             return
+        # The step counts as begun either way (the card and sensors show the planned step); if it wasn't sent, the
+        # next step sets the device again.
         self.run["index"] = i
         await self._store.async_save(self.run)
         self._notify()
@@ -282,7 +306,14 @@ class NightRunner:
     # Off for OFF_GRACE_S (not a blip while a Bluetooth link reconnects or the device changes mode) ends the program.
     @callback
     def _state_changed(self, event: Event[EventStateChangedData]) -> None:
-        new = event.data["new_state"]
+        new, old = event.data["new_state"], event.data["old_state"]
+        # Back after being unreachable, with a step it missed: send that step now.
+        if (self.running and self._unsent is not None and new is not None and old is not None
+                and old.state in (STATE_UNAVAILABLE, STATE_UNKNOWN) and new.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+                and (self._task is None or self._task.done())):
+            i, self._unsent = self._unsent, None
+            if i == self.run.get("index") and i < len(self.run["schedule"]):
+                self._start(self._run_step(i))
         if new is None or new.state != "off" or not self.running:
             if self._off_timer and new is not None and new.state != "off":
                 self._off_timer()
