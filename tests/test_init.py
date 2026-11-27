@@ -203,7 +203,7 @@ async def test_switch_off_turns_bed_off(hass: HomeAssistant, entry) -> None:
 
 async def test_settings_menu(hass: HomeAssistant, entry) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] == "menu" and result["menu_options"] == ["program", "mornings", "limits"]
+    assert result["type"] == "menu" and result["menu_options"] == ["program", "mornings", "limits", "summary"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     assert result["step_id"] == "program"
     keys = [str(k) for k in result["data_schema"].schema]
@@ -369,3 +369,88 @@ async def test_bedjet_offline_still_has_fan(hass: HomeAssistant, entry) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     assert [str(k) for k in result["data_schema"].schema["early"].schema.schema] == ["temp", "fan", "minutes"]
+
+
+async def _with_ai(hass: HomeAssistant, entry) -> None:
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "ai_task_entity": "ai_task.writer"})
+    await hass.async_block_till_done()
+
+
+async def test_ai_note(hass: HomeAssistant, entry, hass_ws_client) -> None:
+    from homeassistant.core import SupportsResponse
+
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    ai = async_mock_service(hass, "ai_task", "generate_data", response={"data": "  Tonight runs as normal,\nending at 6:40 AM. "},
+                            supports_response=SupportsResponse.ONLY)
+    await _with_ai(hass, entry)
+    notes = []
+    hass.bus.async_listen("sleep_climate_note", notes.append)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert ai and ai[0].data["entity_id"] == "ai_task.writer"
+    instructions = ai[0].data["instructions"]
+    assert "Warm-up" in instructions and "Alex" in instructions and "°F" in instructions
+    phase = hass.states.get("sensor.sleep_climate_alex_phase")
+    assert phase.attributes["note"] == "Tonight runs as normal, ending at 6:40 AM."
+    assert phase.attributes["note_pending"] is False
+    assert notes and notes[0].data["text"] == "Tonight runs as normal, ending at 6:40 AM."
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": switch_id(hass)})
+    r = (await client.receive_json())["result"]
+    assert r["run"]["note"].startswith("Tonight runs") and r["popup"] is True
+
+
+async def test_ai_note_fails_quietly(hass: HomeAssistant, entry) -> None:
+    from homeassistant.core import SupportsResponse
+    from homeassistant.exceptions import HomeAssistantError
+
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    async_mock_service(hass, "ai_task", "generate_data", supports_response=SupportsResponse.ONLY,
+                       raise_exception=HomeAssistantError("provider down"))
+    await _with_ai(hass, entry)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    phase = hass.states.get("sensor.sleep_climate_alex_phase")
+    assert phase.attributes["note"] is None and phase.attributes["note_pending"] is False
+    assert hass.states.get(switch_id(hass)).state == "on"
+
+
+async def test_no_ai_no_note(hass: HomeAssistant, entry) -> None:
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get("sensor.sleep_climate_alex_phase").attributes["note_pending"] is False
+
+
+async def test_summary_settings(hass: HomeAssistant, entry) -> None:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "summary" in result["menu_options"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": False,
+                                                                                   "ai_task_entity": "ai_task.writer"})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.options["popup"] is False and entry.options["ai_task_entity"] == "ai_task.writer"
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": True})
+    await hass.async_block_till_done()
+    assert "ai_task_entity" not in entry.options and entry.options["popup"] is True
+
+
+async def test_started_by(hass: HomeAssistant, entry, hass_admin_user) -> None:
+    from homeassistant.core import Context
+
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True,
+                                   context=Context(user_id=hass_admin_user.id))
+    await hass.async_block_till_done()
+    assert entry.runtime_data.runner.run["started_by"] == hass_admin_user.id

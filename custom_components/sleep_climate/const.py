@@ -25,6 +25,8 @@ CONF_TEMP_MAX: Final = "temp_max"
 CONF_FAN_MIN: Final = "fan_min"
 CONF_FAN_MAX: Final = "fan_max"
 CONF_LENGTH: Final = "length"
+CONF_AI_TASK: Final = "ai_task_entity"
+CONF_POPUP: Final = "popup"
 
 RULES: Final = ["best", "usual", "sleep_target", "fixed"]
 DEFAULT_LENGTH: Final = 480
@@ -38,5 +40,6 @@ BASELINE_DAYS: Final = 150  # nights the nightly plan looks at
 
 EVENT_STARTED: Final = f"{DOMAIN}_started"
 EVENT_FINISHED: Final = f"{DOMAIN}_finished"
+EVENT_NOTE: Final = f"{DOMAIN}_note"
 OFF_GRACE_S: Final = 30  # off this long while a program runs = switched off by hand
 UNAVAILABLE_WAIT_S: Final = 180

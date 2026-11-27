@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_CLIMATE, DOMAIN
+from .const import CONF_CLIMATE, CONF_POPUP, DOMAIN
 
 
 @callback
@@ -42,8 +42,9 @@ def ws_card(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         "entities": _entities(hass, entry),
         "running": runner.running,
         "index": run.get("index") if runner.running else None,
-        "run": {k: run[k] for k in ("started", "end", "kind", "summary", "plan_used", "schedule", "normal_schedule",
-                                    "changes")},
+        "run": {k: run.get(k) for k in ("started", "end", "kind", "summary", "plan_used", "schedule", "normal_schedule",
+                                        "changes", "note", "note_pending", "started_by")},
+        "popup": entry.options.get(CONF_POPUP, True),
         "plan_computed": plan.get("computed") if plan else None,
         "plan_ok": data.coordinator.last_update_success,
         "unit": hass.config.units.temperature_unit,

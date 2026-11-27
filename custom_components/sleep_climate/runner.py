@@ -22,12 +22,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_AI_TASK,
     CONF_LENGTH,
     CONF_MORNINGS,
     CONF_PROGRAM,
     DEFAULT_LENGTH,
     DOMAIN,
     EVENT_FINISHED,
+    EVENT_NOTE,
     EVENT_STARTED,
     OFF_GRACE_S,
     PLAN_FRESH_HOURS,
@@ -36,6 +38,7 @@ from .const import (
 from .coordinator import PlanCoordinator
 from .devices import ClimateBed
 from .engine import program
+from .summary import WAIT, prompt, text_of
 
 _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
@@ -117,6 +120,9 @@ class NightRunner:
             "normal_schedule": program.schedule(normal, now, normal_end),
             "changes": changes,
             "index": None,
+            "started_by": None,
+            "note": None,
+            "note_pending": False,
         }
 
     async def async_start(self, context: Context | None = None) -> None:
@@ -124,6 +130,9 @@ class NightRunner:
             return
         now = dt_util.now()
         self.run = self.preview(now)
+        self.run["started_by"] = context.user_id if context else None
+        ai = self.entry.options.get(CONF_AI_TASK)
+        self.run["note_pending"] = bool(ai) and self.hass.services.has_service("ai_task", "generate_data")
         await self._store.async_save(self.run)
         self.hass.bus.async_fire(
             EVENT_STARTED,
@@ -133,6 +142,35 @@ class NightRunner:
         )
         _LOGGER.info("%s: started, %s", self.entry.title, self.run["summary"])
         self._begin()
+        if self.run["note_pending"]:
+            self.entry.async_create_background_task(self.hass, self._write_note(ai, self.run["started"]),
+                                                    f"{DOMAIN} note")
+
+    async def _write_note(self, ai_entity: str, started: str) -> None:
+        """The AI's sentence on tonight (optional): written in the background, never holding up the bed."""
+        text = ""
+        try:
+            async with asyncio.timeout(WAIT.total_seconds()):
+                response = await self.hass.services.async_call(
+                    "ai_task", "generate_data",
+                    {"task_name": f"Sleep Climate {self.entry.title}", "entity_id": ai_entity,
+                     "instructions": prompt(self.entry.title, self.run, self.hass.config.units.temperature_unit,
+                                            self.hass.config.language)},
+                    blocking=True, return_response=True)
+            text = text_of(response)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - the note is optional: the card shows the plan's own lines instead
+            _LOGGER.warning("%s: the AI note couldn't be written", self.entry.title, exc_info=True)
+        if not self.run or self.run["started"] != started:
+            return  # that run is over (or another one started)
+        self.run["note"] = text or None
+        self.run["note_pending"] = False
+        await self._store.async_save(self.run)
+        if text:
+            self.hass.bus.async_fire(EVENT_NOTE, {"entry_id": self.entry.entry_id, "name": self.entry.title,
+                                                  "started": started, "text": text})
+        self._notify()
 
     async def async_restore(self) -> None:
         """After a restart: carry on with a run that should still be going."""
@@ -149,6 +187,7 @@ class NightRunner:
             self.hass.bus.async_fire(EVENT_FINISHED, {"entry_id": self.entry.entry_id, "name": self.entry.title,
                                                       "reason": "switched off by hand", "started": saved["started"]})
             return
+        saved["note_pending"] = False
         self.run = saved
         _LOGGER.info("%s: carrying on with tonight's program after a restart", self.entry.title)
         self._begin()

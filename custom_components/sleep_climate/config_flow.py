@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import config_entry_oauth2_flow, entity_registry as er
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
     NumberSelector,
@@ -26,6 +27,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_AI_TASK,
     CONF_CLIMATE,
     CONF_FAN_MAX,
     CONF_FAN_MIN,
@@ -33,6 +35,7 @@ from .const import (
     CONF_LENGTH,
     CONF_MORNINGS,
     CONF_NAME,
+    CONF_POPUP,
     CONF_PRESET,
     CONF_PROGRAM,
     CONF_TEMP_MAX,
@@ -250,7 +253,7 @@ class OptionsFlow(OptionsFlowWithReload):
     """Settings: the normal program, how mornings end, and limits."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["program", "mornings", "limits"])
+        return self.async_show_menu(step_id="init", menu_options=["program", "mornings", "limits", "summary"])
 
     def _save(self, **changes: Any) -> ConfigFlowResult:
         return self.async_create_entry(data={**self.config_entry.options, **changes})
@@ -278,6 +281,23 @@ class OptionsFlow(OptionsFlowWithReload):
                 return self._save(**{CONF_MORNINGS: _mornings(user_input)})
         return self.async_show_form(step_id="mornings", data_schema=vol.Schema(_mornings_schema(o.get(CONF_MORNINGS))),
                                     errors=errors)
+
+    async def async_step_summary(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The pop-up when a program starts, and the optional AI-written note in it (and on the card)."""
+        o = self.config_entry.options
+        if user_input is not None:
+            new = {**o, CONF_POPUP: bool(user_input.get(CONF_POPUP, True))}
+            if user_input.get(CONF_AI_TASK):
+                new[CONF_AI_TASK] = user_input[CONF_AI_TASK]
+            else:
+                new.pop(CONF_AI_TASK, None)
+            return self.async_create_entry(data=new)
+        schema = {
+            vol.Required(CONF_POPUP, default=o.get(CONF_POPUP, True)): BooleanSelector(),
+            vol.Optional(CONF_AI_TASK, description={"suggested_value": o.get(CONF_AI_TASK)}): EntitySelector(
+                EntitySelectorConfig(domain="ai_task")),
+        }
+        return self.async_show_form(step_id="summary", data_schema=vol.Schema(schema))
 
     async def async_step_limits(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         o = self.config_entry.options

@@ -62,12 +62,24 @@ controls: true   # optional: hide the bed's controls with false
   off ends the program.
 - The ⚙︎ button opens the settings (admins).
 
+### Pop-up and AI note
+
+When a program starts, a pop-up shows tonight's chart and what changes, on the phone or browser that started it
+(everyone's, if an automation started it). Opening the app later while the program runs shows it too, once.
+
+Pick an **AI task** in the settings (any provider you've set up in Home Assistant: OpenAI, Anthropic, Google, a local
+model) and the pop-up and the card add one or two sentences on what changes tonight and why. The note is written in
+the background and never holds up the bed; without an AI task, or if it doesn't answer within 30 seconds, the plan's
+own short lines are shown. Only tonight's plan is sent: the steps against your normal program, the changes and their
+reasons, the end time, and the sleeper's name as you entered it.
+
 ### Settings
 
 **Settings → Devices & services → Sleep Climate → Configure:**
 - **Normal program:** your unmodified program, phase by phase.
 - **Mornings:** how weekdays and weekends end (below).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, and the fan range.
+- **AI note and pop-up:** the pop-up on or off, and the AI task that writes the note (optional).
 
 Changes apply from the next start; a program that is running carries on.
 
@@ -88,6 +100,7 @@ Changes apply from the next start; a program that is running carries on.
 **Events**
 - **`sleep_climate_started`:** the summary, tonight's schedule, the normal schedule and the changes. Use it to build a
   notification or a chart.
+- **`sleep_climate_note`:** the AI's note for tonight, when one is written.
 - **`sleep_climate_finished`:** fired when the program ends, with the reason: finished, switched off by hand, or the
   device couldn't be reached.
 
@@ -155,8 +168,6 @@ pytest
 
 - Native Eight Sleep adapter (heating levels, per side) without a climate wrapper
 - More sleep sources (Withings, Whoop, Fitbit), and a mode that needs no sleep tracker
-- A pop-up when the program starts, on the phone that started it
-- An optional AI-written one-line summary of tonight's changes, through Home Assistant's AI task
 
 ## Licence
 

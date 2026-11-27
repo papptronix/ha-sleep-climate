@@ -8,7 +8,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.1.6";
+const VERSION = "0.2.0";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -85,6 +85,23 @@ function chartSvg(run, { width = 360, height = 150, lang, now = true } = {}) {
   return svg + "</svg>";
 }
 
+const NOTE_WAIT = 40e3;  // the AI note is waited for this long after a start
+
+// What changes tonight, and why: the AI's note if there is one, else the plan's own lines; the studies underneath.
+function wordsHtml(run, { notePending } = {}) {
+  const changes = run.changes || [];
+  const seen = new Set();
+  const refs = changes.flatMap((c) => c.refs || []).filter((r) => r && PUBMED.test(r.u) && !seen.has(r.u) && seen.add(r.u));
+  const foot = refs.length ? `<p class="refs">${refs.map((r) => `<a href="${r.u}" target="_blank" rel="noopener">${esc(r.t)}</a>`).join("; ")}</p>` : "";
+  if (run.note) return `<p class="ai">${esc(run.note)}</p>` + (changes.length ? foot : "");
+  if (notePending) return `<p class="ai wait">Writing tonight's summary…</p>`;
+  return changes.length
+    ? `<ul class="ch">${changes.map((c) => `<li>${esc(c.short || c.why)}</li>`).join("")}</ul>` + foot
+    : `<p class="muted">${run.plan_used ? "Your normal program tonight: nothing in your recent Oura data calls for a change." : "Your normal program (no fresh Oura plan)."}</p>`;
+}
+
+const notePending = (d) => !!(d && d.running && d.run.note_pending && Date.now() - ms(d.run.started) < NOTE_WAIT);
+
 const STYLE = `
   :host { display: block; }
   ha-card { padding: 16px; box-sizing: border-box; }
@@ -119,6 +136,9 @@ const STYLE = `
   ul.ch { margin: 8px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.4; }
   ul.ch li { margin-bottom: 4px; }
   .muted { color: var(--secondary-text-color); font-size: 13px; margin: 8px 0 0; }
+  .ai { font-size: 15px; line-height: 1.45; margin: 10px 0 0; }
+  .ai.wait { color: var(--secondary-text-color); animation: sc-pulse 1.4s ease-in-out infinite; }
+  @keyframes sc-pulse { 50% { opacity: .45; } }
   .refs { font-size: 11px; line-height: 1.4; color: var(--secondary-text-color); margin: 6px 0 0; }
   .refs a { color: inherit; }
   details { margin-top: 8px; font-size: 13px; }
@@ -221,6 +241,7 @@ class SleepClimateCard extends HTMLElement {
 
   disconnectedCallback() {
     clearInterval(this._tick);
+    clearTimeout(this._noteTimer);
     for (const k of Object.keys(this._timers)) if (this._timers[k]) { clearTimeout(this._timers[k]); this._send(k); }
   }
 
@@ -310,13 +331,10 @@ class SleepClimateCard extends HTMLElement {
     $(".kc").hidden = !shaded.some(([n, t]) => t < n);
     $(".k1t").textContent = d.running ? "Tonight" : "If started now";
     this._drawChart();
-    const changes = run.changes || [];
-    const seen = new Set();
-    const refs = changes.flatMap((c) => c.refs || []).filter((r) => r && PUBMED.test(r.u) && !seen.has(r.u) && seen.add(r.u));
-    $(".words").innerHTML = changes.length
-      ? `<ul class="ch">${changes.map((c) => `<li>${esc(c.short || c.why)}</li>`).join("")}</ul>` +
-        (refs.length ? `<p class="refs">${refs.map((r) => `<a href="${r.u}" target="_blank" rel="noopener">${esc(r.t)}</a>`).join("; ")}</p>` : "")
-      : `<p class="muted">${run.plan_used ? "Your normal program tonight: nothing in your recent Oura data calls for a change." : "Your normal program (no fresh Oura plan)."}</p>`;
+    $(".words").innerHTML = wordsHtml(run, { notePending: notePending(d) });
+    // While the AI note is on its way, look again shortly (its arrival also updates the phase sensor).
+    clearTimeout(this._noteTimer);
+    if (notePending(d)) this._noteTimer = setTimeout(() => { this._key = null; this._maybeFetch(); }, 3000);
     const unitStep = d.unit === "°C" ? 0.5 : 1;
     const cur = this._current();
     $(".steps table").innerHTML = (run.schedule || []).map((s, i) => {
@@ -520,6 +538,94 @@ class SleepClimateCard extends HTMLElement {
       this._draw();
     }
   }
+}
+
+// ---------- the pop-up when a program starts ----------
+// Shown on the phone or browser of whoever started the program (everyone's, if an automation started it), on any
+// dashboard, once per start; while the program runs, opening the app later still shows it. Each sleeper can turn it
+// off in the integration's settings (AI note and pop-up).
+const POPUP_STYLE = STYLE + `
+  .back { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 9999; display: flex; align-items: flex-end;
+          justify-content: center; }
+  .pop { background: var(--card-background-color, #fff); color: var(--primary-text-color, #111); width: 100%; max-width: 520px;
+         max-height: 88vh; overflow: auto; border-radius: 20px 20px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+         box-sizing: border-box; font-family: var(--ha-font-family-body, system-ui, sans-serif); }
+  @media (min-width: 600px) { .back { align-items: center; } .pop { border-radius: 20px; } }
+  .pop h2 { margin: 0 0 2px; }
+  .pop .ok { display: block; width: 100%; margin-top: 14px; padding: 11px; border: 0; border-radius: 12px; font: inherit;
+             font-size: 15px; font-weight: 600; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); cursor: pointer; }
+`;
+const popupSeen = new Set();
+const popupBusy = new Set();
+function wasShown(key) {
+  if (popupSeen.has(key)) return true;
+  try { return localStorage.getItem(key) === "1"; } catch (e) { return false; }
+}
+function markShown(key) {
+  popupSeen.add(key);
+  try { localStorage.setItem(key, "1"); } catch (e) { /* private browsing: kept in memory */ }
+}
+const hassNow = () => document.querySelector("home-assistant")?.hass;
+
+function openPopup(h, d) {
+  document.querySelectorAll(".sleep-climate-pop").forEach((n) => n.remove());
+  const host = document.createElement("div");
+  host.className = "sleep-climate-pop";
+  const root = host.attachShadow({ mode: "open" });
+  const lang = h.locale?.language || navigator.language;
+  const until = new Date(d.run.end).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
+  root.innerHTML = `<style>${POPUP_STYLE}</style>
+    <div class="back"><div class="pop" role="dialog" aria-label="${esc(d.title)}: night program started">
+      <h2>${esc(d.title)}: night program started</h2>
+      <div class="sub">Until ${esc(until)}</div>
+      <div class="key"><span><i class="k1"></i>Tonight</span>${d.run.plan_used ? `<span><i class="k2"></i>Normal</span>` : ""}</div>
+      ${chartSvg(d.run, { height: 130, lang, now: true })}
+      <div class="words">${wordsHtml(d.run, { notePending: notePending(d) })}</div>
+      <button class="ok">OK</button>
+    </div></div>`;
+  const close = () => { clearInterval(poll); host.remove(); };
+  root.querySelector(".ok").addEventListener("click", close);
+  root.querySelector(".back").addEventListener("click", (e) => { if (e.target.classList.contains("back")) close(); });
+  // The AI note follows a few seconds after the start: fill it in when it arrives.
+  let data = d;
+  const poll = setInterval(async () => {
+    if (!host.isConnected || !notePending(data)) { clearInterval(poll); return; }
+    try { data = await hassNow().callWS({ type: "sleep_climate/card", entity_id: d.entities.night_program }); } catch (e) { return; }
+    if (data.run.started !== d.run.started) { clearInterval(poll); return; }
+    root.querySelector(".words").innerHTML = wordsHtml(data.run, { notePending: notePending(data) });
+  }, 2000);
+  document.body.appendChild(host);
+}
+
+async function checkPopups() {
+  const h = hassNow();
+  if (!h || !h.user || !h.entities || document.visibilityState === "hidden") return;
+  for (const [id, e] of Object.entries(h.entities)) {
+    if (e.platform !== "sleep_climate" || !id.startsWith("switch.")) continue;
+    const st = h.states[id];
+    if (!st || st.state !== "on") continue;
+    const key = `sleep-climate-popup:${id}:${st.last_changed}`;
+    if (wasShown(key) || popupBusy.has(key)) continue;
+    popupBusy.add(key);
+    try {
+      const d = await h.callWS({ type: "sleep_climate/card", entity_id: id });
+      if (!d.running || !d.popup) { markShown(key); continue; }
+      // Started by someone else: their pop-up, not this one.
+      if (d.run.started_by && d.run.started_by !== h.user.id) { markShown(key); continue; }
+      markShown(key);
+      openPopup(h, d);
+    } catch (err) {
+      // Not loaded yet, or no access: try again on the next check.
+    } finally {
+      popupBusy.delete(key);
+    }
+  }
+}
+
+if (!window.__sleepClimatePopups) {
+  window.__sleepClimatePopups = true;
+  setInterval(checkPopups, 1000);
+  document.addEventListener("visibilitychange", checkPopups);
 }
 
 if (!customElements.get("sleep-climate-card")) {
