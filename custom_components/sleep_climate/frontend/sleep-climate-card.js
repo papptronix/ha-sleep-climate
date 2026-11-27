@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.2.4";
+const VERSION = "0.2.5";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -289,7 +289,9 @@ class SleepClimateCard extends HTMLElement {
     const c = this._config;
     const sheet = c.embedded ? `
       :host, .hc, .hc * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-      .hc { padding: 4px 18px 8px; }` : "";
+      .hc { padding: 4px 18px 8px; position: relative; }
+      /* the settings cog sits in the sheet's top row, left of its close button */
+      .gear { position: absolute; top: -26px; right: 62px; font-size: 21px; padding: 6px; }` : "";
     // Inside the controls sheet the sheet is the card: a plain block, so no dashboard theme draws a card in it.
     const tag = c.embedded ? "div" : "ha-card";
     this.shadowRoot.innerHTML = `<style>${STYLE}${sheet}</style>
