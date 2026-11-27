@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.2.3";
+const VERSION = "0.2.4";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -123,7 +123,7 @@ const notePending = (d) => !!(d && d.running && d.run.note_pending && Date.now()
 
 const STYLE = `
   :host { display: block; }
-  ha-card { padding: 16px; box-sizing: border-box; }
+  .hc { display: block; padding: 16px; box-sizing: border-box; }
   .top { display: flex; align-items: flex-start; gap: 12px; }
   .top .t { flex: 1; min-width: 0; }
   h2 { margin: 0; font-size: 18px; font-weight: 500; line-height: 1.3; }
@@ -287,8 +287,13 @@ class SleepClimateCard extends HTMLElement {
   // ---------- layout ----------
   _build() {
     const c = this._config;
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-      <ha-card>
+    const sheet = c.embedded ? `
+      :host, .hc, .hc * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      .hc { padding: 4px 18px 8px; }` : "";
+    // Inside the controls sheet the sheet is the card: a plain block, so no dashboard theme draws a card in it.
+    const tag = c.embedded ? "div" : "ha-card";
+    this.shadowRoot.innerHTML = `<style>${STYLE}${sheet}</style>
+      <${tag} class="hc">
         <div class="top"><div class="t"><h2 class="name"></h2><div class="sub status"></div></div>
           <button class="gear" title="Settings" aria-label="Settings" hidden>⚙︎</button></div>
         <button class="go"></button>
@@ -313,7 +318,7 @@ class SleepClimateCard extends HTMLElement {
           <div class="row"><button class="plan" hidden>Back to plan</button></div>
           <div class="row"><button class="off">Turn off</button><button class="more">More</button></div>
         </div>
-      </ha-card>`;
+      </${tag}>`;
     const $ = (q) => this.shadowRoot.querySelector(q);
     $(".go").addEventListener("click", () => this._toggle());
     $(".gear").addEventListener("click", () => {
@@ -455,7 +460,10 @@ class SleepClimateCard extends HTMLElement {
       else b.disabled = !v.on || v.fan === null || (dir < 0 ? v.fan <= v.fans[0][0] : v.fan >= v.fans[v.fans.length - 1][0]);
     });
     // Modes: the bed's HVAC modes (not off: that has its own button) and presets such as a boost.
-    const modes = [...(v.a.hvac_modes || []).filter((m) => m !== "off").map((m) => ["m", m]), ...v.presets.map((p) => ["p", p])];
+    const ORDER = ["heat", "heat_cool", "auto", "cool", "dry", "fan_only"];
+    const rank = (m) => (ORDER.indexOf(m) < 0 ? 99 : ORDER.indexOf(m));
+    const hv = (v.a.hvac_modes || []).filter((m) => m !== "off").sort((x, y) => rank(x) - rank(y));
+    const modes = [...hv.map((m) => ["m", m]), ...v.presets.map((p) => ["p", p])];
     const modeBox = $(".chips.modes");
     const mk = modes.map((x) => x.join(":")).join("|");
     modeBox.hidden = modes.length < 1;
@@ -652,7 +660,11 @@ function openControls(entityId) {
   host.className = "sleep-climate-pop";
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `<style>${POPUP_STYLE}
-      .pop { position: relative; padding: 34px 4px calc(10px + env(safe-area-inset-bottom)); }
+      .pop { position: relative; padding: 34px 0 calc(10px + env(safe-area-inset-bottom));
+             background: linear-gradient(var(--card-background-color, #fff), var(--card-background-color, #fff)),
+                         var(--primary-background-color, #fff); }
+      /* The sheet opens under a finger that is still down: nothing in it may be selected (as the old remote) */
+      .back, .back * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
       .x { position: absolute; right: 18px; top: 8px; border: 0; background: none; font-size: 26px; line-height: 1;
            color: var(--secondary-text-color); cursor: pointer; z-index: 1; padding: 2px 6px; }
       .grab { position: absolute; left: 50%; top: 12px; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px;
@@ -660,8 +672,7 @@ function openControls(entityId) {
     </style><div class="back"><div class="pop" role="dialog" aria-label="Bed controls">
       <div class="grab"></div><button class="x" aria-label="Close">×</button></div></div>`;
   const card = document.createElement("sleep-climate-card");
-  card.setConfig({ entity: entityId, chart: false, controls: true });
-  card.style.cssText = "--ha-card-box-shadow: none; --ha-card-border-width: 0;";
+  card.setConfig({ entity: entityId, chart: false, controls: true, embedded: true });
   root.querySelector(".pop").appendChild(card);
   card.hass = h;
   const feed = setInterval(() => {
@@ -673,6 +684,11 @@ function openControls(entityId) {
   root.querySelector(".x").addEventListener("click", close);
   root.querySelector(".back").addEventListener("click", (e) => { if (e.target.classList.contains("back")) close(); });
   document.body.appendChild(host);
+  clearSelection();
+}
+
+function clearSelection() {
+  try { window.getSelection()?.removeAllRanges(); } catch (e) { /* nothing selected */ }
 }
 
 // Press and hold: the sheet opens after HOLD while the finger is still down, with a haptic tick. Home Assistant's own
@@ -723,10 +739,14 @@ if (!window.__sleepClimateHold) {
   for (const ev of ["touchend", "touchcancel", "mouseup", "pointerup", "click"]) {
     window.addEventListener(ev, (e) => {
       if (!eat(e)) cancel();
-      else if (ev === "touchend" || ev === "mouseup") setTimeout(() => { if (swallow) swallow = Math.min(swallow, Date.now() + 400); }, 0);
+      else if (ev === "touchend" || ev === "mouseup") {
+        clearSelection();
+        setTimeout(() => { clearSelection(); if (swallow) swallow = Math.min(swallow, Date.now() + 400); }, 0);
+      }
     }, opt);
   }
   window.addEventListener("contextmenu", (e) => { if (nightTile(e)) e.preventDefault(); }, opt);
+  document.addEventListener("selectstart", (e) => { if (press || Date.now() < swallow) e.preventDefault(); }, opt);
   window.addEventListener("ll-custom", (e) => { const id = e.detail && e.detail.sleep_climate_controls; if (id) openControls(id); });
 }
 
