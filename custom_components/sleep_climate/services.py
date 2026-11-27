@@ -1,0 +1,36 @@
+"""Services for the card's controls (and automations): change the bed now, or put it back to the plan."""
+from __future__ import annotations
+
+import voluptuous as vol
+
+from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv, service
+
+from .const import DOMAIN
+
+ADJUST_SCHEMA = {
+    vol.Optional("temperature"): vol.Coerce(float),
+    vol.Optional("fan"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+    vol.Optional("fan_mode"): cv.string,
+    vol.Optional("hvac_mode"): cv.string,
+    vol.Optional("preset_mode"): cv.string,
+}
+
+
+async def _adjust(entity, call) -> None:
+    change = {k: v for k, v in call.data.items() if k in ("temperature", "fan", "fan_mode", "hvac_mode", "preset_mode")}
+    await entity.data.runner.async_adjust(change)
+
+
+async def _back_to_plan(entity, call) -> None:
+    await entity.data.runner.async_back_to_plan()
+
+
+@callback
+def async_setup_services(hass: HomeAssistant) -> None:
+    # Targets: the sleeper's Night program switch.
+    service.async_register_platform_entity_service(
+        hass, DOMAIN, "adjust", entity_domain=SWITCH_DOMAIN, schema=ADJUST_SCHEMA, func=_adjust)
+    service.async_register_platform_entity_service(
+        hass, DOMAIN, "back_to_plan", entity_domain=SWITCH_DOMAIN, schema=None, func=_back_to_plan)

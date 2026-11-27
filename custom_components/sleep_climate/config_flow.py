@@ -1,0 +1,308 @@
+"""Setup: sign in to Oura, then pick the bed device and how mornings end. Options: the program and limits."""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from aiohttp import ClientError
+import voluptuous as vol
+
+from homeassistant.components.climate import ATTR_HVAC_MODES, DOMAIN as CLIMATE_DOMAIN
+from homeassistant.config_entries import ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
+from homeassistant.helpers import config_entry_oauth2_flow, entity_registry as er
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+    TimeSelector,
+)
+
+from .const import (
+    CONF_CLIMATE,
+    CONF_FAN_MAX,
+    CONF_FAN_MIN,
+    CONF_HVAC_MODE,
+    CONF_LENGTH,
+    CONF_MORNINGS,
+    CONF_NAME,
+    CONF_PRESET,
+    CONF_PROGRAM,
+    CONF_TEMP_MAX,
+    CONF_TEMP_MIN,
+    DEFAULT_FAN_RANGE,
+    DEFAULT_LENGTH,
+    DOMAIN,
+    OAUTH2_SCOPES,
+    RULES,
+)
+from .devices import device_for, preferred_hvac_mode
+from .engine import program
+from .oura import OuraClient, OuraError
+
+KINDS = ("weekday", "weekend")
+DEFAULT_TIMES = {"weekday": ("06:00", "07:00"), "weekend": ("07:30", "09:00")}
+DEFAULT_FAN = 35
+
+
+def _num(v: float) -> float | int:
+    v = float(v)
+    return int(v) if v.is_integer() else v
+
+
+def _program_schema(steps: list[dict[str, Any]], unit: str, has_fan: bool) -> dict:
+    """The normal program as a form: one section per phase (temperature, fan if the bed has one, minutes)."""
+    lo, hi, step = (4, 50, 0.5) if unit == "°C" else (40, 120, 1)
+    schema: dict = {}
+    for s in steps:
+        fields: dict = {vol.Required("temp", default=s["temp"]): NumberSelector(NumberSelectorConfig(
+            min=lo, max=hi, step=step, unit_of_measurement=unit, mode=NumberSelectorMode.BOX))}
+        if has_fan:
+            fan = s.get("fan")
+            fields[vol.Required("fan", default=DEFAULT_FAN if fan is None else fan)] = NumberSelector(NumberSelectorConfig(
+                min=0, max=100, step=5, unit_of_measurement="%", mode=NumberSelectorMode.BOX))
+        if s["key"] != "late":
+            fields[vol.Required("minutes", default=s.get("minutes") or 0)] = NumberSelector(NumberSelectorConfig(
+                min=0, max=600, step=1, unit_of_measurement="min", mode=NumberSelectorMode.BOX))
+        schema[vol.Required(s["key"])] = section(vol.Schema(fields), {"collapsed": False})
+    return schema
+
+
+def _program(user: dict[str, Any], has_fan: bool) -> list[dict[str, Any]]:
+    """The form's answers as a program (raises ValueError if it doesn't make sense)."""
+    steps = []
+    for key in program.PHASES:
+        v = user[key]
+        steps.append({
+            "key": key,
+            "temp": _num(v["temp"]),
+            "fan": int(v["fan"]) if has_fan and v.get("fan") is not None else None,
+            "minutes": None if key == "late" else int(v.get("minutes") or 0),
+        })
+    return program.validate(steps)
+
+
+def _has_fan(hass: HomeAssistant, entity_id: str) -> bool:
+    return device_for(hass, entity_id).has_fan
+
+
+def _hhmm(value: str) -> str:
+    return value[:5]
+
+
+def _mornings_schema(current: dict[str, Any] | None) -> dict:
+    schema: dict = {}
+    for kind in KINDS:
+        rule = (current or {}).get(kind) or {}
+        lo, hi = DEFAULT_TIMES[kind]
+        schema[vol.Required(f"{kind}_rule", default=rule.get("type", "best"))] = SelectSelector(
+            SelectSelectorConfig(options=RULES, translation_key="rule", mode=SelectSelectorMode.DROPDOWN))
+        schema[vol.Required(f"{kind}_earliest", default=rule.get("earliest", lo))] = TimeSelector()
+        schema[vol.Required(f"{kind}_latest", default=rule.get("latest", rule.get("time", hi)))] = TimeSelector()
+    return schema
+
+
+def _mornings(user: dict[str, Any]) -> dict[str, Any]:
+    out = {}
+    for kind in KINDS:
+        typ, lo, hi = user[f"{kind}_rule"], _hhmm(user[f"{kind}_earliest"]), _hhmm(user[f"{kind}_latest"])
+        if typ == "fixed":
+            out[kind] = {"type": "fixed", "time": hi}
+        elif typ == "usual":
+            out[kind] = {"type": "usual"}
+        else:
+            out[kind] = {"type": typ, "earliest": lo, "latest": hi}
+    return out
+
+
+def _check_mornings(user: dict[str, Any]) -> dict[str, str]:
+    errors = {}
+    for kind in KINDS:
+        if user[f"{kind}_rule"] in ("best", "sleep_target") and _hhmm(user[f"{kind}_earliest"]) >= _hhmm(user[f"{kind}_latest"]):
+            errors[f"{kind}_latest"] = "window"
+    return errors
+
+
+class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, domain=DOMAIN):
+    DOMAIN = DOMAIN
+    VERSION = 1
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._oauth: dict[str, Any] = {}
+        self._title = ""
+        self._options: dict[str, Any] = {}
+
+    @property
+    def logger(self) -> logging.Logger:
+        return logging.getLogger(__name__)
+
+    @property
+    def extra_authorize_data(self) -> dict[str, Any]:
+        return {"scope": " ".join(OAUTH2_SCOPES)}
+
+    async def async_oauth_create_entry(self, data: dict[str, Any]) -> ConfigFlowResult:
+        """Signed in to Oura: one sleeper per Oura account; then the bed."""
+        try:
+            user_id = await OuraClient(_TokenSession(self.hass, data["token"])).user_id()  # type: ignore[arg-type]
+        except (OuraError, ClientError, KeyError):
+            return self.async_abort(reason="cannot_connect")
+        await self.async_set_unique_id(user_id)
+        if self.source == "reauth":
+            self._abort_if_unique_id_mismatch(reason="wrong_account")
+            return self.async_update_reload_and_abort(self._get_reauth_entry(), data_updates=data)
+        self._abort_if_unique_id_configured()
+        self._oauth = data
+        return await self.async_step_bed()
+
+    async def async_step_bed(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = _check_mornings(user_input)
+            if not errors:
+                entity = user_input[CONF_CLIMATE]
+                unit = self.hass.config.units.temperature_unit
+                options = {
+                    CONF_CLIMATE: entity,
+                    CONF_PROGRAM: program.preset(user_input[CONF_PRESET], unit),
+                    CONF_MORNINGS: _mornings(user_input),
+                    CONF_LENGTH: DEFAULT_LENGTH,
+                    CONF_FAN_MIN: DEFAULT_FAN_RANGE[0],
+                    CONF_FAN_MAX: DEFAULT_FAN_RANGE[1],
+                }
+                state = self.hass.states.get(entity)
+                options[CONF_HVAC_MODE] = (
+                    "heat" if _is_bedjet(self.hass, entity)
+                    else preferred_hvac_mode(list((state.attributes.get(ATTR_HVAC_MODES) if state else None) or []))
+                )
+                self._title, self._options = user_input[CONF_NAME], options
+                return await self.async_step_program()
+        schema = {
+            vol.Required(CONF_NAME): TextSelector(),
+            vol.Required(CONF_CLIMATE): EntitySelector(EntitySelectorConfig(domain=CLIMATE_DOMAIN)),
+            vol.Required(CONF_PRESET, default="warm_air"): SelectSelector(
+                SelectSelectorConfig(options=list(program.PRESETS), translation_key="preset")),
+            **_mornings_schema(None),
+        }
+        return self.async_show_form(step_id="bed", data_schema=vol.Schema(schema), errors=errors)
+
+    async def async_step_program(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The sleeper's normal program, unchanged: what they run on an ordinary night (on a BedJet, their usual
+        biorhythm). Starts from the preset picked in the last step."""
+        o = self._options
+        unit = self.hass.config.units.temperature_unit
+        has_fan = _has_fan(self.hass, o[CONF_CLIMATE])
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                o[CONF_PROGRAM] = _program(user_input, has_fan)
+            except ValueError:
+                errors["base"] = "program"
+            else:
+                return self.async_create_entry(title=self._title, data=self._oauth, options=o)
+        return self.async_show_form(
+            step_id="program", data_schema=vol.Schema(_program_schema(o[CONF_PROGRAM], unit, has_fan)), errors=errors,
+            description_placeholders={"name": self._title})
+
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is None:
+            return self.async_show_form(step_id="reauth_confirm")
+        return await self.async_step_user()
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return OptionsFlow()
+
+
+def _is_bedjet(hass, entity_id: str) -> bool:
+    e = er.async_get(hass).async_get(entity_id)
+    return bool(e and e.platform == "bedjet")
+
+
+class _TokenSession:
+    """Just enough of an OAuth2Session for one request with a token we've just been given."""
+
+    def __init__(self, hass, token: dict[str, Any]) -> None:
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        self._http = async_get_clientsession(hass)
+        self._token = token
+
+    async def async_request(self, method: str, url: str, **kwargs):
+        headers = {**kwargs.pop("headers", {}), "authorization": f"Bearer {self._token['access_token']}"}
+        return await self._http.request(method, url, headers=headers, **kwargs)
+
+
+class OptionsFlow(OptionsFlowWithReload):
+    """Settings: the normal program, how mornings end, and limits."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["program", "mornings", "limits"])
+
+    def _save(self, **changes: Any) -> ConfigFlowResult:
+        return self.async_create_entry(data={**self.config_entry.options, **changes})
+
+    async def async_step_program(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        o = self.config_entry.options
+        unit = self.hass.config.units.temperature_unit
+        has_fan = _has_fan(self.hass, o[CONF_CLIMATE])
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                return self._save(**{CONF_PROGRAM: _program(user_input, has_fan)})
+            except ValueError:
+                errors["base"] = "program"
+        return self.async_show_form(
+            step_id="program", data_schema=vol.Schema(_program_schema(o[CONF_PROGRAM], unit, has_fan)), errors=errors,
+            description_placeholders={"name": self.config_entry.title})
+
+    async def async_step_mornings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        o = self.config_entry.options
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = _check_mornings(user_input)
+            if not errors:
+                return self._save(**{CONF_MORNINGS: _mornings(user_input)})
+        return self.async_show_form(step_id="mornings", data_schema=vol.Schema(_mornings_schema(o.get(CONF_MORNINGS))),
+                                    errors=errors)
+
+    async def async_step_limits(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        o = self.config_entry.options
+        if user_input is not None:
+            new = {**o, CONF_LENGTH: int(user_input[CONF_LENGTH])}
+            for k in (CONF_FAN_MIN, CONF_FAN_MAX):
+                if k in user_input:
+                    new[k] = int(user_input[k])
+            for k in (CONF_TEMP_MIN, CONF_TEMP_MAX):
+                if user_input.get(k) is not None:
+                    new[k] = _num(user_input[k])
+                else:
+                    new.pop(k, None)
+            return self.async_create_entry(data=new)
+        schema = {
+            vol.Required(CONF_LENGTH, default=o.get(CONF_LENGTH, DEFAULT_LENGTH)): NumberSelector(
+                NumberSelectorConfig(min=240, max=720, step=5, unit_of_measurement="min", mode=NumberSelectorMode.BOX)),
+            vol.Optional(CONF_TEMP_MIN, description={"suggested_value": o.get(CONF_TEMP_MIN)}): NumberSelector(
+                NumberSelectorConfig(min=4, max=120, step=0.5, mode=NumberSelectorMode.BOX)),
+            vol.Optional(CONF_TEMP_MAX, description={"suggested_value": o.get(CONF_TEMP_MAX)}): NumberSelector(
+                NumberSelectorConfig(min=4, max=120, step=0.5, mode=NumberSelectorMode.BOX)),
+        }
+        if _has_fan(self.hass, o[CONF_CLIMATE]):
+            schema.update({
+                vol.Required(CONF_FAN_MIN, default=o.get(CONF_FAN_MIN, DEFAULT_FAN_RANGE[0])): NumberSelector(
+                    NumberSelectorConfig(min=0, max=100, step=5, unit_of_measurement="%", mode=NumberSelectorMode.BOX)),
+                vol.Required(CONF_FAN_MAX, default=o.get(CONF_FAN_MAX, DEFAULT_FAN_RANGE[1])): NumberSelector(
+                    NumberSelectorConfig(min=0, max=100, step=5, unit_of_measurement="%", mode=NumberSelectorMode.BOX)),
+            })
+        return self.async_show_form(step_id="limits", data_schema=vol.Schema(schema))

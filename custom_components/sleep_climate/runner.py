@@ -1,0 +1,299 @@
+"""Runs tonight's program on the device, step by step.
+
+Start: tonight's steps from the plan (or the normal program when there's no fresh plan), fitted so the program ends at
+the morning's wake-up time; fires sleep_climate_started with the schedule (for cards and notifications).
+While it runs: each step is sent to the device at its time. The device switched off by hand for 30 s ends the program.
+The run is saved, so it carries on after a Home Assistant restart.
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import logging
+from collections.abc import Callable
+from functools import partial
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later, async_track_point_in_time, async_track_state_change_event
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_LENGTH,
+    CONF_MORNINGS,
+    CONF_PROGRAM,
+    DEFAULT_LENGTH,
+    DOMAIN,
+    EVENT_FINISHED,
+    EVENT_STARTED,
+    OFF_GRACE_S,
+    PLAN_FRESH_HOURS,
+    UNAVAILABLE_WAIT_S,
+)
+from .coordinator import PlanCoordinator
+from .devices import ClimateBed
+from .engine import program
+
+_LOGGER = logging.getLogger(__name__)
+STORE_VERSION = 1
+
+
+def _ampm(t: dt.datetime) -> str:
+    return t.strftime("%I:%M %p").lstrip("0")
+
+
+class NightRunner:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, device: ClimateBed, coordinator: PlanCoordinator) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.device = device
+        self.coordinator = coordinator
+        self.run: dict[str, Any] | None = None  # the current run (also saved)
+        self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+        self._task: asyncio.Task | None = None
+        self._timer: CALLBACK_TYPE | None = None
+        self._off_timer: CALLBACK_TYPE | None = None
+        self._unsub_state: CALLBACK_TYPE | None = None
+        self._listeners: list[Callable[[], None]] = []
+
+    # ----- for entities -----
+    @property
+    def running(self) -> bool:
+        return self.run is not None
+
+    @property
+    def current(self) -> dict[str, Any] | None:
+        if not self.run:
+            return None
+        i = self.run.get("index")
+        return self.run["schedule"][i] if i is not None and i < len(self.run["schedule"]) else None
+
+    @callback
+    def async_add_listener(self, update: Callable[[], None]) -> CALLBACK_TYPE:
+        self._listeners.append(update)
+        return lambda: self._listeners.remove(update)
+
+    @callback
+    def _notify(self) -> None:
+        for update in list(self._listeners):
+            update()
+
+    # ----- start / stop -----
+    def preview(self, now: dt.datetime) -> dict[str, Any]:
+        """Tonight's run if it started at `now`: the plan's steps if it is fresh, else the normal program; fitted to
+        the morning."""
+        o = self.entry.options
+        length = int(o.get(CONF_LENGTH, DEFAULT_LENGTH))
+        normal = o[CONF_PROGRAM]
+        plan = self.coordinator.data if self.coordinator.last_update_success else None
+        fresh = bool(plan) and (now - dt_util.parse_datetime(plan["computed"])) < dt.timedelta(hours=PLAN_FRESH_HOURS)
+        fallback = program.fallback_mornings(o.get(CONF_MORNINGS), length)
+        mornings = plan["mornings"] if fresh else fallback
+        steps = plan["steps"] if fresh else normal
+        end, kind = program.resolve_end(mornings, now, length)
+        normal_end, _ = program.resolve_end(fallback, now, length)
+        summary = plan["summary"] if fresh else "Normal (no fresh Oura plan)"
+        if abs((end - normal_end).total_seconds()) > 60:
+            summary += f" · until {_ampm(end)}"
+        changes = list(plan["changes"]) if fresh else []
+        ch = (mornings.get(kind) or {}).get("change") if fresh else None
+        if ch:
+            tm = _ampm(end)
+            changes.append(dict(ch, short=ch["short"].replace("{time}", tm), why=ch["why"].replace("{time}", tm)))
+        return {
+            "started": now.isoformat(),
+            "end": end.isoformat(),
+            "kind": kind,
+            "summary": summary,
+            "plan_used": fresh,
+            "schedule": program.schedule(steps, now, end),
+            "normal_schedule": program.schedule(normal, now, normal_end),
+            "changes": changes,
+            "index": None,
+        }
+
+    async def async_start(self, context: Context | None = None) -> None:
+        if self.running:
+            return
+        now = dt_util.now()
+        self.run = self.preview(now)
+        await self._store.async_save(self.run)
+        self.hass.bus.async_fire(
+            EVENT_STARTED,
+            {"entry_id": self.entry.entry_id, "name": self.entry.title, **{k: self.run[k] for k in (
+                "summary", "schedule", "normal_schedule", "changes", "end", "kind", "plan_used")}},
+            context=context,
+        )
+        _LOGGER.info("%s: started, %s", self.entry.title, self.run["summary"])
+        self._begin()
+
+    async def async_restore(self) -> None:
+        """After a restart: carry on with a run that should still be going."""
+        saved = await self._store.async_load()
+        if not saved:
+            return
+        if dt_util.now() >= dt_util.parse_datetime(saved["end"]):
+            await self._store.async_remove()
+            return
+        self.run = saved
+        _LOGGER.info("%s: carrying on with tonight's program after a restart", self.entry.title)
+        self._begin()
+
+    def _begin(self) -> None:
+        self._unsub_state = async_track_state_change_event(self.hass, self.device.entity_id, self._state_changed)
+        self._plan_from(0)
+        self._notify()
+
+    async def async_stop(self, reason: str, turn_off: bool = True) -> None:
+        if not self.running:
+            return
+        self._cancel()
+        await self._finish(reason, turn_off)
+
+    async def _finish(self, reason: str, turn_off: bool) -> None:
+        if not self.running:
+            return
+        self._cancel(keep_task=True)
+        if self._unsub_state:
+            self._unsub_state()
+            self._unsub_state = None
+        if self._off_timer:
+            self._off_timer()
+            self._off_timer = None
+        run, self.run = self.run, None
+        await self._store.async_remove()
+        if turn_off:
+            try:
+                await self.device.async_turn_off()
+            except Exception:  # noqa: BLE001 - the program is over either way
+                _LOGGER.warning("%s: couldn't switch the device off", self.entry.title, exc_info=True)
+        _LOGGER.info("%s: program ended: %s", self.entry.title, reason)
+        self.hass.bus.async_fire(EVENT_FINISHED, {"entry_id": self.entry.entry_id, "name": self.entry.title,
+                                                  "reason": reason, "started": run and run["started"]})
+        self._notify()
+
+    async def async_shutdown(self) -> None:
+        """Unloading (or HA stopping): leave the device and the saved run as they are."""
+        self._cancel()
+        if self._unsub_state:
+            self._unsub_state()
+            self._unsub_state = None
+        if self._off_timer:
+            self._off_timer()
+            self._off_timer = None
+
+    # ----- the controls -----
+    def _step_left(self) -> tuple[dict[str, Any] | None, int | None]:
+        step = self.current
+        if not step:
+            return None, None
+        return step, max(1, round((dt_util.parse_datetime(step["end"]) - dt_util.now()).total_seconds() / 60))
+
+    async def async_adjust(self, change: dict[str, Any]) -> None:
+        """A change from the controls. During a program it holds for the step running now; the next step is set
+        as planned."""
+        if change.get("hvac_mode") == "off" and self.running:
+            await self.async_stop("switched off by hand", turn_off=True)
+            return
+        _, left = self._step_left()
+        await self.device.async_adjust(change, left)
+
+    async def async_back_to_plan(self) -> None:
+        """The step running now, as planned (after changes from the controls or a remote)."""
+        step, left = self._step_left()
+        if step is None:
+            return
+        i = self.run["index"]
+        await self.device.async_apply(step, left, last=i == len(self.run["schedule"]) - 1)
+
+    # ----- the program -----
+    def _cancel(self, keep_task: bool = False) -> None:
+        """Cancel the next scheduled step (and a step being sent, unless it is the caller)."""
+        if self._timer:
+            self._timer()
+            self._timer = None
+        task = self._task
+        if task and not keep_task and task is not asyncio.current_task() and not task.done():
+            task.cancel()
+        if not keep_task:
+            self._task = None
+
+    def _start(self, coro) -> None:
+        self._task = self.entry.async_create_background_task(self.hass, coro, f"{DOMAIN} step")
+
+    def _plan_from(self, i: int) -> None:
+        """Schedule step i (or the first one not yet over); after the last step, the end."""
+        if self._timer:
+            self._timer()
+            self._timer = None
+        sched = self.run["schedule"]
+        now = dt_util.now()
+        while i < len(sched) and dt_util.parse_datetime(sched[i]["end"]) <= now:
+            i += 1
+        if i >= len(sched):
+            end = dt_util.parse_datetime(self.run["end"])
+            if end <= now:
+                self._start(self._finish("finished", turn_off=True))
+            else:
+                self._timer = async_track_point_in_time(self.hass, self._at_end, end)
+            return
+        start = dt_util.parse_datetime(sched[i]["start"])
+        if start <= now:
+            self._start(self._run_step(i))
+        else:
+            self._timer = async_track_point_in_time(self.hass, partial(self._at_step, i), start)
+
+    @callback
+    def _at_step(self, i: int, _now: dt.datetime) -> None:
+        self._timer = None
+        self._start(self._run_step(i))
+
+    @callback
+    def _at_end(self, _now: dt.datetime) -> None:
+        self._timer = None
+        self._start(self._finish("finished", turn_off=True))
+
+    async def _run_step(self, i: int) -> None:
+        sched = self.run["schedule"]
+        step = sched[i]
+        end = dt_util.parse_datetime(step["end"])
+        try:
+            if not await self.device.async_wait_available(UNAVAILABLE_WAIT_S):
+                await self._finish("the device can't be reached", turn_off=False)
+                return
+            minutes = max(1, round((end - dt_util.now()).total_seconds() / 60))
+            await self.device.async_apply(step, minutes, last=i == len(sched) - 1)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _LOGGER.exception("%s: couldn't send step %s to the device", self.entry.title, step["key"])
+            await self._finish("error", turn_off=False)
+            return
+        if not self.running:
+            return
+        self.run["index"] = i
+        await self._store.async_save(self.run)
+        self._notify()
+        self._plan_from(i + 1)
+
+    # ----- switched off by hand -----
+    # Off for OFF_GRACE_S (not a blip while a Bluetooth link reconnects or the device changes mode) ends the program.
+    @callback
+    def _state_changed(self, event: Event[EventStateChangedData]) -> None:
+        new = event.data["new_state"]
+        if new is None or new.state != "off" or not self.running:
+            if self._off_timer and new is not None and new.state != "off":
+                self._off_timer()
+                self._off_timer = None
+            return
+        if not self._off_timer:
+            self._off_timer = async_call_later(self.hass, OFF_GRACE_S, self._off_for_a_while)
+
+    async def _off_for_a_while(self, _now: dt.datetime) -> None:
+        self._off_timer = None
+        if self.running and self.device.is_off:
+            # A device's own timer may end the last step a little early: that's the program finishing.
+            near_end = dt_util.now() >= dt_util.parse_datetime(self.run["end"]) - dt.timedelta(minutes=2)
+            await self.async_stop("finished" if near_end else "switched off by hand", turn_off=False)

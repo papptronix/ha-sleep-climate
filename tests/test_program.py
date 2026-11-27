@@ -1,0 +1,73 @@
+"""The program engine: presets, units, fitting, end times."""
+from __future__ import annotations
+
+import datetime as dt
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from custom_components.sleep_climate.engine import program
+
+TZ = ZoneInfo("America/Los_Angeles")
+
+
+def at(y, mo, d, h, mi):
+    return dt.datetime(y, mo, d, h, mi, tzinfo=TZ)
+
+
+def test_preset_units():
+    f = program.preset("warm_air", "°F")
+    c = program.preset("warm_air", "°C")
+    assert [s["key"] for s in f] == list(program.PHASES)
+    assert f[0]["temp"] == 100 and c[0]["temp"] == 38.0  # 37.8 -> nearest 0.5
+    assert program.delta_f_to_unit(2, "°C") == 1.0 and program.delta_f_to_unit(3, "°C") == 1.5
+
+
+def test_validate():
+    steps = program.validate(program.preset("cool_pad", "°F"))
+    assert steps[3]["minutes"] is None
+    with pytest.raises(ValueError):
+        program.validate(steps[:5])
+    bad = [dict(s) for s in steps]
+    bad[1]["fan"] = 140
+    with pytest.raises(ValueError):
+        program.validate(bad)
+
+
+def test_fit_fills_and_shrinks():
+    m = [7, 45, 180, None, 30, 10]
+    assert program.fit(m, 480) == [7, 45, 180, 208, 30, 10]
+    # a late start: the late night goes first, then the deep-sleep hours
+    assert program.fit(m, 200) == [7, 45, 108, 0, 30, 10]
+    assert sum(program.fit(m, 20)) == 20
+
+
+# Weekend "enough sleep" rule: 7 h 30 after you'd fall asleep (16 min), kept within 7:00-8:00, rounded down to 5 min.
+WEEKEND = {"wake": "07:00", "earliest": "07:00", "latest": "08:00", "sleep_min": 450, "latency": 16}
+MORNINGS = {"weekday": {"wake": "06:45"}, "weekend": WEEKEND, "day": {"minutes": 520}}
+
+
+@pytest.mark.parametrize(("now", "end", "kind"), [
+    (at(2026, 11, 13, 21, 40), at(2026, 11, 14, 7, 0), "weekend"),   # Fri 9:40 PM -> Sat 7:00 (earliest)
+    (at(2026, 11, 13, 23, 50), at(2026, 11, 14, 7, 35), "weekend"),  # Fri 11:50 PM -> 7:35
+    (at(2026, 11, 14, 0, 40), at(2026, 11, 14, 8, 0), "weekend"),    # Sat 0:40 AM -> 8:00 (latest)
+    (at(2026, 11, 15, 22, 0), at(2026, 11, 16, 6, 45), "weekday"),   # Sun night -> Mon 6:45
+    (at(2026, 11, 13, 6, 27), at(2026, 11, 13, 6, 45), "weekday"),   # Fri 6:27 AM -> Fri's own 6:45
+    (at(2026, 11, 13, 13, 0), at(2026, 11, 13, 21, 40), "day"),      # a daytime start: usual time in bed
+])
+def test_resolve_end(now, end, kind):
+    assert program.resolve_end(MORNINGS, now, 480) == (end, kind)
+
+
+def test_resolve_end_without_plan():
+    now = at(2026, 11, 16, 22, 0)
+    assert program.resolve_end(None, now, 480) == (now + dt.timedelta(minutes=480), "weekday")
+    fb = program.fallback_mornings({"weekday": {"type": "best", "earliest": "06:00", "latest": "06:45"}}, 480)
+    assert program.resolve_end(fb, now, 480) == (at(2026, 11, 17, 6, 45), "weekday")
+
+
+def test_schedule_ends_at_end():
+    now, end = at(2026, 11, 16, 22, 0), at(2026, 11, 17, 6, 45)
+    sched = program.schedule(program.preset("warm_air", "°F"), now, end)
+    assert sched[0]["start"] == now.isoformat() and sched[-1]["end"] == end.isoformat()
+    assert [s["key"] for s in sched] == list(program.PHASES)

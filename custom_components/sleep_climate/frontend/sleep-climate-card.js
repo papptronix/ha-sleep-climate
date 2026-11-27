@@ -1,0 +1,536 @@
+// Sleep Climate card: tonight's program against the sleeper's normal one (a line chart, with what changed and why),
+// and controls for the bed that work with any climate device: temperature, fan, mode, back to plan, off.
+//
+//   type: custom:sleep-climate-card
+//   entity: switch.sleep_climate_alex_night_program
+//   controls: true        # optional, default true
+//   name: Alex's bed      # optional
+//
+// The integration loads this file on every dashboard; there is no resource to add.
+
+const VERSION = "0.1.0";
+const SVGNS = "http://www.w3.org/2000/svg";
+const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
+const PREVIEW_REFRESH = 5 * 60e3;
+const SEND_DELAY = 700;
+const HOLD_LOCAL = 4000;
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ms = (x) => new Date(x).getTime();
+const pctOf = (m) => { const r = /^\s*(\d{1,3})\s*%\s*$/.exec(String(m ?? "")); return r ? Number(r[1]) : null; };
+const num = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
+const round = (v, step) => Math.round(v / step) * step;
+const fmtTemp = (v, step) => (v === null ? "—" : `${step < 1 ? v.toFixed(1).replace(/\.0$/, "") : Math.round(v)}°`);
+
+function niceStep(range) {
+  for (const s of [1, 2, 5, 10, 20]) if (range / s <= 5) return s;
+  return 50;
+}
+
+// ---------- chart ----------
+function steps(list) {
+  return (list || []).map((s) => ({ ...s, start: ms(s.start), end: ms(s.end), temp: Number(s.temp) })).filter((s) => s.end > s.start);
+}
+
+function chartSvg(run, { width = 360, height = 150, lang, now = true } = {}) {
+  const tonight = steps(run.schedule), normal = steps(run.normal_schedule);
+  const all = [...tonight, ...normal];
+  if (!all.length) return "";
+  const pad = { l: 32, r: 8, t: 16, b: 20 };
+  const x0 = Math.min(...all.map((s) => s.start)), x1 = Math.max(...all.map((s) => s.end));
+  const temps = all.map((s) => s.temp);
+  const y0 = Math.min(...temps) - 2, y1 = Math.max(...temps) + 2;
+  const X = (t) => pad.l + ((t - x0) / (x1 - x0 || 1)) * (width - pad.l - pad.r);
+  const Y = (v) => pad.t + (1 - (v - y0) / (y1 - y0 || 1)) * (height - pad.t - pad.b);
+  const path = (list) => list.map((s, i) =>
+    `${i ? "L" : "M"}${X(s.start).toFixed(1)},${Y(s.temp).toFixed(1)} L${X(s.end).toFixed(1)},${Y(s.temp).toFixed(1)}`).join(" ");
+  const label = `Tonight's temperatures${run.plan_used ? " against the normal program" : ""}`;
+  let svg = `<svg xmlns="${SVGNS}" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${esc(label)}">`;
+  const gs = niceStep(y1 - y0);
+  for (let v = Math.ceil(y0 / gs) * gs; v <= y1; v += gs) {
+    svg += `<line x1="${pad.l}" x2="${width - pad.r}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/>`;
+    svg += `<text x="${pad.l - 4}" y="${Y(v) + 3}" class="ax" text-anchor="end">${v}°</text>`;
+  }
+  const hours = (x1 - x0) / 3600e3, every = hours > 9 ? 3 : hours > 5 ? 2 : 1;
+  const h0 = new Date(x0); h0.setMinutes(0, 0, 0);
+  for (let t = h0.getTime() + 3600e3; t < x1; t += 3600e3) {
+    const d = new Date(t);
+    if (d.getHours() % every) continue;
+    const txt = d.toLocaleTimeString(lang, { hour: "numeric" }).replace(/\s?([AP])M$/i, (_, a) => a.toLowerCase());
+    svg += `<text x="${X(t)}" y="${height - 5}" class="ax" text-anchor="middle">${esc(txt)}</text>`;
+  }
+  // Each step that differs from normal: shaded between the two temperatures, with the difference.
+  tonight.forEach((s) => {
+    const n = num(s.normal_temp);
+    if (n === null || n === s.temp) return;
+    const top = Y(Math.max(s.temp, n)), bot = Y(Math.min(s.temp, n));
+    svg += `<rect x="${X(s.start).toFixed(1)}" y="${top.toFixed(1)}" width="${(X(s.end) - X(s.start)).toFixed(1)}" height="${(bot - top).toFixed(1)}" class="${s.temp > n ? "sh-warm" : "sh-cool"}"/>`;
+  });
+  if (run.plan_used) svg += `<path d="${path(normal)}" class="normal"/>`;
+  svg += `<path d="${path(tonight)}" class="tonight"/>`;
+  tonight.forEach((s) => {
+    const n = num(s.normal_temp);
+    if (n === null || n === s.temp || X(s.end) - X(s.start) < 18) return;
+    const d = Math.round((s.temp - n) * 10) / 10, cx = (X(s.start) + X(s.end)) / 2;
+    const y = d > 0 ? Y(s.temp) - 5 : Y(s.temp) + 13;
+    svg += `<text x="${cx}" y="${y}" class="delta ${d > 0 ? "up" : "down"}" text-anchor="middle">${d > 0 ? "+" : ""}${d}°</text>`;
+  });
+  const nEnd = normal.length ? normal[normal.length - 1] : null, tEnd = tonight.length ? tonight[tonight.length - 1].end : null;
+  if (run.plan_used && nEnd && tEnd && Math.abs(nEnd.end - tEnd) > 5 * 60e3) {
+    svg += `<circle cx="${X(nEnd.end)}" cy="${Y(nEnd.temp)}" r="2.5" class="nend"/>`;
+    svg += `<text x="${X(nEnd.end)}" y="${Y(nEnd.temp) + 13}" class="ax" text-anchor="middle">normal off</text>`;
+  }
+  const tNow = Date.now();
+  if (now && tNow > x0 && tNow < x1) svg += `<line x1="${X(tNow)}" x2="${X(tNow)}" y1="${pad.t - 6}" y2="${height - pad.b}" class="nowl"/>`;
+  return svg + "</svg>";
+}
+
+const STYLE = `
+  :host { display: block; }
+  ha-card { padding: 16px; box-sizing: border-box; }
+  .top { display: flex; align-items: flex-start; gap: 12px; }
+  .top .t { flex: 1; min-width: 0; }
+  h2 { margin: 0; font-size: 18px; font-weight: 500; line-height: 1.3; }
+  .sub { color: var(--secondary-text-color); font-size: 13px; margin-top: 2px; line-height: 1.35; }
+  .gear { border: 0; background: none; color: var(--secondary-text-color); cursor: pointer; padding: 4px; border-radius: 50%;
+          font-size: 18px; line-height: 1; }
+  .go { display: block; width: 100%; margin: 12px 0 4px; padding: 11px; border: 0; border-radius: 12px; font: inherit;
+        font-size: 15px; font-weight: 600; cursor: pointer; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .go.stop { background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: var(--primary-text-color); }
+  .go:disabled { opacity: .5; cursor: default; }
+  .key { display: flex; gap: 14px; font-size: 12px; color: var(--secondary-text-color); margin: 10px 0 2px; flex-wrap: wrap; }
+  .key i { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 5px; }
+  .key .k1 { border-top: 2.5px solid var(--state-climate-heat-color, #ff8100); }
+  .key .k2 { border-top: 1.5px dashed var(--secondary-text-color); }
+  .key .k3 { width: 12px; height: 10px; border-radius: 2px; background: var(--state-climate-heat-color, #ff8100); opacity: .3; }
+  .key .k4 { width: 12px; height: 10px; border-radius: 2px; background: var(--state-climate-cool-color, #2b9af9); opacity: .35; }
+  svg { display: block; overflow: visible; }
+  .grid { stroke: var(--divider-color); stroke-width: 1; }
+  .ax { fill: var(--secondary-text-color); font-size: 10px; font-family: inherit; }
+  .normal { fill: none; stroke: var(--secondary-text-color); stroke-width: 1.5; stroke-dasharray: 4 3; opacity: .8; }
+  .tonight { fill: none; stroke: var(--state-climate-heat-color, #ff8100); stroke-width: 2.5; stroke-linejoin: round; }
+  .delta { font-size: 11px; font-weight: 600; font-family: inherit; }
+  .delta.up { fill: var(--state-climate-heat-color, #ff8100); }
+  .delta.down { fill: var(--state-climate-cool-color, #2b9af9); }
+  .sh-warm { fill: var(--state-climate-heat-color, #ff8100); opacity: .16; }
+  .sh-cool { fill: var(--state-climate-cool-color, #2b9af9); opacity: .2; }
+  .nend { fill: var(--secondary-text-color); }
+  .nowl { stroke: var(--primary-color); stroke-width: 1.5; }
+  ul.ch { margin: 8px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.4; }
+  ul.ch li { margin-bottom: 4px; }
+  .muted { color: var(--secondary-text-color); font-size: 13px; margin: 8px 0 0; }
+  .refs { font-size: 11px; line-height: 1.4; color: var(--secondary-text-color); margin: 6px 0 0; }
+  .refs a { color: inherit; }
+  details { margin-top: 8px; font-size: 13px; }
+  summary { cursor: pointer; color: var(--secondary-text-color); }
+  table { width: 100%; border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  td { padding: 4px 0; border-bottom: 1px solid var(--divider-color); }
+  td.r { text-align: right; }
+  td.on { font-weight: 600; }
+  .dlt { color: var(--secondary-text-color); font-size: 11px; margin-left: 3px; }
+  .ctl-wrap { margin-top: 14px; border-top: 1px solid var(--divider-color); padding-top: 10px; }
+  .ctl-wrap[hidden] { display: none; }
+  .ctl-wrap, .ctl-wrap * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .ctl-wrap button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; font: inherit; }
+  .state { font-size: 13px; color: var(--secondary-text-color); margin-bottom: 4px; }
+  .ctl { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+  .ctl[hidden] { display: none; }
+  .pm { width: 52px; height: 52px; flex: none; border-radius: 50%; border: 0; font-size: 26px; line-height: 1; cursor: pointer;
+        background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: var(--primary-text-color); }
+  .pm.sm { width: 44px; height: 44px; font-size: 22px; }
+  .pm:active { transform: scale(.94); }
+  .pm:disabled { opacity: .3; cursor: default; }
+  .mid { text-align: center; flex: 1; min-width: 0; }
+  .big { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .med { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .t-cool { color: var(--state-climate-cool-color, #2b9af9); }
+  .t-warm { color: var(--state-climate-heat-color, #ff8100); }
+  .lbl { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; white-space: pre-line; }
+  .chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .chips[hidden] { display: none; }
+  .chips button { flex: 1 1 0; min-width: 64px; height: 38px; border-radius: 12px; border: 0; cursor: pointer; font-size: 14px;
+                  font-weight: 600; color: var(--primary-text-color);
+                  background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+  .chips button.on { background: var(--state-climate-heat-color, #ff8100); color: #fff; }
+  .chips button.on.m-cool, .chips button.on.m-dry, .chips button.on.m-fan_only { background: var(--state-climate-cool-color, #2b9af9); }
+  .chips button.on.m-heat_cool, .chips button.on.m-auto { background: var(--state-climate-auto-color, #008000); }
+  .chips.fan button.on { background: color-mix(in srgb, var(--primary-color) 26%, transparent); color: var(--primary-text-color); }
+  .chips button:disabled { opacity: .4; cursor: default; }
+  .note { font-size: 12px; color: var(--secondary-text-color); margin: 10px 0 0; line-height: 1.4; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  .row button { flex: 1; padding: 10px; border: 0; border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer;
+                background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: var(--primary-text-color); }
+  .row button.plan { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .row button.off { background: color-mix(in srgb, var(--error-color, #db4437) 16%, transparent); color: var(--error-color, #db4437); }
+  .row button[hidden] { display: none; }
+  .row button:disabled { opacity: .4; cursor: default; }
+  .err { color: var(--error-color, #db4437); font-size: 13px; }
+`;
+
+class SleepClimateCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._data = null;
+    this._key = null;
+    this._fetching = false;
+    this._fetchedAt = 0;
+    this._local = {};
+    this._timers = {};
+    this._sentAt = 0;
+    this._busy = false;
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "entity", required: true, selector: { entity: { filter: { integration: "sleep_climate", domain: "switch" } } } },
+        { name: "name", selector: { text: {} } },
+        { name: "controls", selector: { boolean: {} } },
+      ],
+      computeLabel: (s) => ({ entity: "Night program", name: "Name", controls: "Show the bed's controls" })[s.name],
+    };
+  }
+
+  static getStubConfig(hass) {
+    const id = Object.keys(hass.entities || {}).find((e) => e.startsWith("switch.") && hass.entities[e].platform === "sleep_climate");
+    return { entity: id || "", controls: true };
+  }
+
+  setConfig(config) {
+    if (!config || !config.entity) throw new Error("Pick a Sleep Climate night program switch (entity)");
+    const changed = !this._config || this._config.entity !== config.entity;
+    this._config = { controls: true, ...config };
+    if (changed) { this._data = null; this._key = null; }
+    this._built = false;
+    if (this._hass) { this._build(); this._maybeFetch(); }
+  }
+
+  getCardSize() { return this._config?.controls === false ? 5 : 9; }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._built) this._build();
+    this._maybeFetch();
+    this._draw();
+  }
+
+  connectedCallback() {
+    this._tick = setInterval(() => { this._maybeFetch(); this._drawChart(); }, 60e3);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._tick);
+    for (const k of Object.keys(this._timers)) if (this._timers[k]) { clearTimeout(this._timers[k]); this._send(k); }
+  }
+
+  // ---------- data ----------
+  _ids() { return (this._data && this._data.entities) || {}; }
+
+  _maybeFetch() {
+    const h = this._hass;
+    if (!h || this._fetching) return;
+    const sw = h.states[this._config.entity];
+    const ids = this._ids();
+    const st = (id) => { const s = id && h.states[id]; return s ? `${s.state}|${s.last_updated}` : ""; };
+    const key = [st(this._config.entity), st(ids.phase), st(ids.plan)].join("/");
+    const stale = !(sw && sw.state === "on") && Date.now() - this._fetchedAt > PREVIEW_REFRESH;
+    if (key === this._key && !stale && this._data) return;
+    this._key = key;
+    this._fetching = true;
+    h.callWS({ type: "sleep_climate/card", entity_id: this._config.entity })
+      .then((d) => { this._data = d; this._error = null; this._fetchedAt = Date.now(); this._built || this._build(); this._fill(); })
+      .catch((e) => { this._error = e.message || String(e); this._fill(); })
+      .finally(() => { this._fetching = false; });
+  }
+
+  // ---------- layout ----------
+  _build() {
+    const c = this._config;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
+      <ha-card>
+        <div class="top"><div class="t"><h2 class="name"></h2><div class="sub status"></div></div>
+          <button class="gear" title="Settings" aria-label="Settings" hidden>⚙︎</button></div>
+        <button class="go"></button>
+        <div class="key"><span><i class="k1"></i><span class="k1t">Tonight</span></span><span class="kn"><i class="k2"></i>Normal</span>
+          <span class="kw"><i class="k3"></i>Warmer</span><span class="kc"><i class="k4"></i>Cooler</span></div>
+        <div class="chart"></div>
+        <div class="words"></div>
+        <details class="steps"><summary>Steps</summary><table></table></details>
+        <div class="ctl-wrap" ${c.controls === false ? "hidden" : ""}>
+          <div class="state"></div>
+          <div class="ctl temp"><button class="pm" data-k="temp" data-d="-1" aria-label="Cooler">−</button>
+            <div class="mid"><div class="big tv"></div><div class="lbl tl"></div></div>
+            <button class="pm" data-k="temp" data-d="1" aria-label="Warmer">+</button></div>
+          <div class="ctl fanp"><button class="pm sm" data-k="fan" data-d="-1" aria-label="Less fan">−</button>
+            <div class="mid"><div class="med fv"></div><div class="lbl fl"></div></div>
+            <button class="pm sm" data-k="fan" data-d="1" aria-label="More fan">+</button></div>
+          <div class="chips fan"></div>
+          <div class="chips modes"></div>
+          <p class="note"></p>
+          <div class="row"><button class="plan" hidden>Back to plan</button></div>
+          <div class="row"><button class="off">Turn off</button><button class="more">More</button></div>
+        </div>
+      </ha-card>`;
+    const $ = (q) => this.shadowRoot.querySelector(q);
+    $(".go").addEventListener("click", () => this._toggle());
+    $(".gear").addEventListener("click", () => {
+      history.pushState(null, "", "/config/integrations/integration/sleep_climate");
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    });
+    this.shadowRoot.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => this._step(b.dataset.k, Number(b.dataset.d))));
+    $(".plan").addEventListener("click", () => this._backToPlan());
+    $(".off").addEventListener("click", () => this._off());
+    $(".more").addEventListener("click", () => {
+      const id = this._data && this._data.climate_entity;
+      id && this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
+    });
+    this._built = true;
+    this._fill();
+  }
+
+  _lang() { return this._hass?.locale?.language || navigator.language; }
+  _time(t) { return new Date(t).toLocaleTimeString(this._lang(), { hour: "numeric", minute: "2-digit" }); }
+
+  // The parts that change with the run (fetched): title, chart, changes, steps.
+  _fill() {
+    if (!this._built) return;
+    const $ = (q) => this.shadowRoot.querySelector(q);
+    const d = this._data, h = this._hass;
+    $(".name").textContent = this._config.name || (d ? d.title : "Sleep Climate");
+    if (!d) {
+      $(".status").innerHTML = this._error ? `<span class="err">${esc(this._error)}</span>` : "Loading…";
+      return;
+    }
+    $(".gear").hidden = !(h && h.user && h.user.is_admin);
+    const run = d.run;
+    $(".kn").hidden = !run.plan_used;
+    const shaded = steps(run.schedule).map((s) => [num(s.normal_temp), s.temp]).filter(([n, t]) => n !== null && n !== t);
+    $(".kw").hidden = !shaded.some(([n, t]) => t > n);
+    $(".kc").hidden = !shaded.some(([n, t]) => t < n);
+    $(".k1t").textContent = d.running ? "Tonight" : "If started now";
+    this._drawChart();
+    const changes = run.changes || [];
+    const seen = new Set();
+    const refs = changes.flatMap((c) => c.refs || []).filter((r) => r && PUBMED.test(r.u) && !seen.has(r.u) && seen.add(r.u));
+    $(".words").innerHTML = changes.length
+      ? `<ul class="ch">${changes.map((c) => `<li>${esc(c.short || c.why)}</li>`).join("")}</ul>` +
+        (refs.length ? `<p class="refs">${refs.map((r) => `<a href="${r.u}" target="_blank" rel="noopener">${esc(r.t)}</a>`).join("; ")}</p>` : "")
+      : `<p class="muted">${run.plan_used ? "Your normal program tonight: nothing in your recent Oura data calls for a change." : "Your normal program (no fresh Oura plan)."}</p>`;
+    const unitStep = d.unit === "°C" ? 0.5 : 1;
+    const cur = this._current();
+    $(".steps table").innerHTML = (run.schedule || []).map((s, i) => {
+      const nt = num(s.normal_temp), dt = nt !== null && nt !== Number(s.temp) ? Number(s.temp) - nt : 0;
+      const nf = num(s.normal_fan), df = nf !== null && s.fan !== null && nf !== Number(s.fan) ? Number(s.fan) - nf : 0;
+      return `<tr><td class="${cur && cur.i === i ? "on" : ""}">${esc(s.label)}</td><td>${esc(this._time(s.start))}</td>
+        <td class="r">${fmtTemp(Number(s.temp), unitStep)}${dt ? `<span class="dlt">${dt > 0 ? "+" : ""}${Math.round(dt * 10) / 10}</span>` : ""}</td>
+        <td class="r">${s.fan === null || s.fan === undefined ? "" : `${s.fan}%${df ? `<span class="dlt">${df > 0 ? "+" : ""}${df}</span>` : ""}`}</td></tr>`;
+    }).join("");
+    this._draw();
+  }
+
+  _drawChart() {
+    if (!this._built || !this._data) return;
+    this.shadowRoot.querySelector(".chart").innerHTML = chartSvg(this._data.run, { lang: this._lang(), now: this._data.running });
+  }
+
+  // The step running now (only while a program runs).
+  _current() {
+    const d = this._data;
+    if (!d || !d.running) return null;
+    const now = Date.now(), list = d.run.schedule || [];
+    const i = list.findIndex((s) => ms(s.start) <= now && now < ms(s.end));
+    if (i < 0) return null;
+    const next = list.slice(i + 1).find((s) => ms(s.end) > ms(s.start)) || null;
+    return { i, step: list[i], next };
+  }
+
+  // ---------- the bed, live ----------
+  _view() {
+    const h = this._hass, d = this._data;
+    const c = d && h.states[d.climate_entity];
+    const a = c ? c.attributes : {};
+    const ok = !!c && c.state !== "unavailable" && c.state !== "unknown";
+    const on = ok && c.state !== "off";
+    const step = num(a.target_temp_step) || (d && d.unit === "°C" ? 0.5 : 1);
+    const target = num(a.temperature) ?? (num(a.target_temp_low) !== null && num(a.target_temp_high) !== null
+      ? (num(a.target_temp_low) + num(a.target_temp_high)) / 2 : null);
+    const temp = this._local.temp ?? (target === null ? null : round(target, step));
+    const fans = (a.fan_modes || []).map((m) => [pctOf(m), m]).filter(([p]) => p !== null).sort((x, y) => x[0] - y[0]);
+    const fan = this._local.fan ?? pctOf(a.fan_mode);
+    const presets = (d && d.presets) || [];
+    const preset = presets.find((p) => p === a.preset_mode) || null;
+    const cur = this._current();
+    const plan = cur ? cur.step : null;
+    const pT = plan ? Number(plan.temp) : null, pF = plan ? num(plan.fan) : null;
+    const tone = (v, p) => (!on || p === null || v === null ? "" : v < p ? "t-cool" : v > p ? "t-warm" : "");
+    return {
+      c, a, ok, on, step, temp, fans, fan, presets, preset, cur, plan, pT, pF,
+      lo: num(a.min_temp) ?? -Infinity, hi: num(a.max_temp) ?? Infinity,
+      tempTone: tone(temp, pT), fanTone: tone(fan, pF),
+      off: (v, p) => p !== null && v !== null && Math.abs(v - p) > 1e-6,
+    };
+  }
+
+  _draw() {
+    if (!this._built || !this._hass) return;
+    const $ = (q) => this.shadowRoot.querySelector(q);
+    const d = this._data, h = this._hass;
+    const sw = h.states[this._config.entity];
+    const running = sw ? sw.state === "on" : !!(d && d.running);
+    const go = $(".go");
+    go.textContent = running ? "End tonight's program" : "Start tonight's program";
+    go.classList.toggle("stop", running);
+    go.disabled = this._busy || !sw || sw.state === "unavailable";
+    if (!d) return;
+    const run = d.run, cur = this._current();
+    if (running && cur) {
+      $(".status").textContent = `${cur.step.label} · ${fmtTemp(Number(cur.step.temp), d.unit === "°C" ? 0.5 : 1)} · until ${this._time(run.end)}`;
+    } else if (running) {
+      $(".status").textContent = `Starting · until ${this._time(run.end)}`;
+    } else {
+      $(".status").textContent = `${run.summary.replace(/ · until .*$/, "")} · would run until ${this._time(run.end)}`;
+    }
+    if (this._config.controls === false) return;
+
+    if (Date.now() - this._sentAt > HOLD_LOCAL && !Object.values(this._timers).some(Boolean)) this._local = {};
+    const v = this._v = this._view();
+    const names = { heat: "Heating", cool: "Cooling", heat_cool: "Heating and cooling", auto: "Auto", dry: "Drying", fan_only: "Fan only", off: "Off" };
+    const cur_t = num(v.a.current_temperature);
+    $(".state").textContent = !v.ok ? "The bed can't be reached right now"
+      : `${v.preset || names[v.c.state] || v.c.state}${v.on && cur_t !== null ? ` · now ${fmtTemp(cur_t, v.step)}` : ""}`;
+    // Temperature.
+    $(".tv").textContent = v.on ? fmtTemp(v.temp, v.step) : "—";
+    $(".tv").className = `big tv ${v.tempTone}`;
+    $(".tl").textContent = v.plan ? `${v.plan.label} until ${this._time(v.plan.end)}\nPlan ${fmtTemp(v.pT, v.step)}` : "Temperature";
+    // Fan: − / + over percentage speeds, or the bed's own fan modes as chips.
+    $(".fanp").hidden = !v.fans.length;
+    $(".fv").textContent = v.on && v.fan !== null ? `${v.fan}%` : "—";
+    $(".fv").className = `med fv ${v.fanTone}`;
+    $(".fl").textContent = v.plan && v.pF !== null ? `Fan · plan ${v.pF}%` : "Fan";
+    const named = !v.fans.length ? (v.a.fan_modes || []) : [];
+    const fanBox = $(".chips.fan");
+    fanBox.hidden = !named.length;
+    if (fanBox.dataset.k !== named.join("|")) {
+      fanBox.dataset.k = named.join("|");
+      fanBox.innerHTML = named.map((m) => `<button data-fan="${esc(m)}">${esc(m)}</button>`).join("");
+      fanBox.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => this._adjust({ fan_mode: b.dataset.fan })));
+    }
+    fanBox.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.fan === v.a.fan_mode); b.disabled = !v.on; });
+    this.shadowRoot.querySelectorAll("[data-k]").forEach((b) => {
+      const k = b.dataset.k, dir = Number(b.dataset.d);
+      if (k === "temp") b.disabled = !v.on || v.temp === null || (dir < 0 ? v.temp - v.step < v.lo - 1e-6 : v.temp + v.step > v.hi + 1e-6);
+      else b.disabled = !v.on || v.fan === null || (dir < 0 ? v.fan <= v.fans[0][0] : v.fan >= v.fans[v.fans.length - 1][0]);
+    });
+    // Modes: the bed's HVAC modes (not off: that has its own button) and presets such as a boost.
+    const modes = [...(v.a.hvac_modes || []).filter((m) => m !== "off").map((m) => ["m", m]), ...v.presets.map((p) => ["p", p])];
+    const modeBox = $(".chips.modes");
+    const mk = modes.map((x) => x.join(":")).join("|");
+    modeBox.hidden = modes.length < 1;
+    if (modeBox.dataset.k !== mk) {
+      modeBox.dataset.k = mk;
+      const label = { heat: "Heat", cool: "Cool", heat_cool: "Heat/Cool", auto: "Auto", dry: "Dry", fan_only: "Fan" };
+      modeBox.innerHTML = modes.map(([t, m]) => `<button data-t="${t}" data-m="${esc(m)}" class="m-${esc(m)}">${esc(t === "m" ? label[m] || m : m)}</button>`).join("");
+      modeBox.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+        if (b.classList.contains("on")) return;
+        this._adjust(b.dataset.t === "m" ? { hvac_mode: b.dataset.m } : { preset_mode: b.dataset.m });
+      }));
+    }
+    modeBox.querySelectorAll("button").forEach((b) => {
+      const active = b.dataset.t === "p" ? v.preset === b.dataset.m : !v.preset && v.ok && v.c.state === b.dataset.m;
+      b.classList.toggle("on", active);
+      b.disabled = !v.ok;
+    });
+    // What happens next.
+    const changed = v.on && v.plan && (v.preset || v.off(v.temp, v.pT) || (v.fans.length && v.off(v.fan, v.pF)));
+    $(".plan").hidden = !(running && changed);
+    $(".off").disabled = !v.on && !running;
+    const nx = v.cur && v.cur.next;
+    $(".note").textContent = !running ? "No program running: these work like a normal remote."
+      : !v.cur ? "Starting the program…"
+      : nx ? `Changes hold for this step. At ${this._time(nx.start)} the program takes over again: ${nx.label}, ${fmtTemp(Number(nx.temp), v.step)}${nx.fan !== null && nx.fan !== undefined && v.fans.length ? `, fan ${nx.fan}%` : ""}.`
+      : `Changes hold until the program ends at ${this._time(v.cur.step.end)}.`;
+  }
+
+  // ---------- actions ----------
+  _call(service, data) {
+    return this._hass.callService("sleep_climate", service, data, { entity_id: this._config.entity })
+      .catch((e) => { this._error = e.message || String(e); });
+  }
+
+  _adjust(change) {
+    this._sentAt = Date.now();
+    return this._call("adjust", change);
+  }
+
+  _step(k, dir) {
+    const v = this._v;
+    if (!v) return;
+    if (k === "temp") {
+      if (v.temp === null) return;
+      this._local.temp = Math.min(v.hi, Math.max(v.lo, round(v.temp + dir * v.step, v.step)));
+    } else {
+      if (!v.fans.length || v.fan === null) return;
+      const list = v.fans.map(([p]) => p);
+      // The next speed the bed has, 5 % at a time where it allows it.
+      const want = v.fan + dir * 5;
+      const next = dir > 0 ? list.find((p) => p >= want) ?? list[list.length - 1] : [...list].reverse().find((p) => p <= want) ?? list[0];
+      this._local.fan = next;
+    }
+    clearTimeout(this._timers[k]);
+    this._timers[k] = setTimeout(() => this._send(k), SEND_DELAY);
+    this._draw();
+  }
+
+  _send(k) {
+    this._timers[k] = null;
+    if (k === "temp" && this._local.temp !== undefined) this._adjust({ temperature: this._local.temp });
+    if (k === "fan" && this._local.fan !== undefined) this._adjust({ fan: this._local.fan });
+  }
+
+  _backToPlan() {
+    this._local = {};
+    this._sentAt = Date.now();
+    this._call("back_to_plan", {});
+  }
+
+  _off() {
+    const sw = this._hass.states[this._config.entity];
+    if (sw && sw.state === "on") {
+      if (!confirm("Turn the bed off? That ends tonight's program.")) return;
+      this._hass.callService("switch", "turn_off", { entity_id: this._config.entity });
+    } else {
+      this._adjust({ hvac_mode: "off" });
+    }
+  }
+
+  async _toggle() {
+    const sw = this._hass.states[this._config.entity];
+    if (!sw) return;
+    const on = sw.state === "on";
+    if (on && !confirm("End tonight's program and turn the bed off?")) return;
+    this._busy = true;
+    this._draw();
+    try {
+      await this._hass.callService("switch", on ? "turn_off" : "turn_on", { entity_id: this._config.entity });
+    } finally {
+      this._busy = false;
+      this._key = null;
+      this._maybeFetch();
+      this._draw();
+    }
+  }
+}
+
+if (!customElements.get("sleep-climate-card")) {
+  customElements.define("sleep-climate-card", SleepClimateCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "sleep-climate-card",
+    name: "Sleep Climate",
+    description: "Tonight's night program against your normal one, with the reasons, and the bed's controls.",
+    preview: false,
+    documentationURL: "https://github.com/papptronix/ha-sleep-climate",
+  });
+  console.info(`%c SLEEP-CLIMATE-CARD %c ${VERSION} `, "background:#ff8100;color:#fff", "");
+}

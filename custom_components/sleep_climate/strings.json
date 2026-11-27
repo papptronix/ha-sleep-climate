@@ -1,0 +1,284 @@
+{
+  "application_credentials": {
+    "description": "Create an application at [Oura's developer portal]({developer_url}) and set its redirect URI to `{redirect_url}`. Then enter its client ID and client secret here."
+  },
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Pick the Oura login"
+      },
+      "bed": {
+        "title": "The bed",
+        "description": "Whose side of the bed this is, the device that heats or cools it, and when mornings end. You enter your normal program next.\n\nMorning rules: **best** = the time in the window that most often finds you in light sleep (from your Oura history); **usual** = your usual Oura wake time; **sleep_target** = enough sleep that your nights show little deep sleep and REM, kept in the window; **fixed** = always the latest time.",
+        "data": {
+          "name": "Name",
+          "climate_entity": "Bed heater or cooler",
+          "preset": "Starting values for the program",
+          "weekday_rule": "Weekday mornings",
+          "weekday_earliest": "Weekday window: earliest",
+          "weekday_latest": "Weekday window: latest (or the fixed time)",
+          "weekend_rule": "Weekend mornings",
+          "weekend_earliest": "Weekend window: earliest",
+          "weekend_latest": "Weekend window: latest (or the fixed time)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in to Oura again",
+        "description": "The Oura sign-in has expired or was revoked."
+      },
+      "program": {
+        "title": "{name}'s normal program",
+        "description": "Enter the program you normally run, without any changes: your own unmodified routine (on a BedJet, the steps of the biorhythm you usually use, from the BedJet app). Each night Sleep Climate makes a few small, capped changes from this, based on your Oura data.\n\nSet a phase to 0 minutes to skip it.",
+        "sections": {
+          "warmup": {
+            "name": "1 · Warm-up",
+            "description": "A short burst when you get into bed (heaters), or pre-cooling (coolers).",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          },
+          "ease": {
+            "name": "2 · Ease down",
+            "description": "While you fall asleep.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          },
+          "early": {
+            "name": "3 · Deep-sleep hours",
+            "description": "The first sleep cycles, when most deep sleep happens.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          },
+          "late": {
+            "name": "4 · Late night",
+            "description": "The rest of the night. It has no length: it runs until the next phase, so the program ends at your wake-up time.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan"
+            }
+          },
+          "prewake": {
+            "name": "5 · Before waking",
+            "description": "Warming toward getting up.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          },
+          "wake": {
+            "name": "6 · Wake",
+            "description": "A short burst at wake-up time, then the bed switches off.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "window": "The latest time must be after the earliest.",
+      "program": "The program doesn't add up: check each phase's temperature, fan and minutes."
+    },
+    "abort": {
+      "already_configured": "This Oura account already has a bed set up.",
+      "cannot_connect": "Couldn't reach Oura.",
+      "wrong_account": "That's a different Oura account.",
+      "reauth_successful": "Signed in again.",
+      "missing_configuration": "Add your Oura application credentials first.",
+      "authorize_url_timeout": "Timed out waiting for Oura's sign-in page.",
+      "oauth_error": "Oura's sign-in returned an error.",
+      "oauth_failed": "Couldn't get a token from Oura.",
+      "oauth_timeout": "Timed out getting a token from Oura.",
+      "oauth_unauthorized": "Oura refused the sign-in.",
+      "user_rejected_authorize": "The Oura sign-in was cancelled."
+    },
+    "create_entry": {
+      "default": "Set up. Turn on the night program switch at bedtime."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "menu_options": {
+          "program": "Normal program",
+          "mornings": "Mornings",
+          "limits": "Limits"
+        }
+      },
+      "program": {
+        "title": "{name}'s normal program",
+        "description": "Enter the program you normally run, without any changes: your own unmodified routine (on a BedJet, the steps of the biorhythm you usually use, from the BedJet app). Each night Sleep Climate makes a few small, capped changes from this, based on your Oura data.\n\nSet a phase to 0 minutes to skip it.",
+        "sections": {
+          "warmup": {
+            "name": "1 · Warm-up",
+            "description": "A short burst when you get into bed (heaters), or pre-cooling (coolers).",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          },
+          "ease": {
+            "name": "2 · Ease down",
+            "description": "While you fall asleep.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          },
+          "early": {
+            "name": "3 · Deep-sleep hours",
+            "description": "The first sleep cycles, when most deep sleep happens.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          },
+          "late": {
+            "name": "4 · Late night",
+            "description": "The rest of the night. It has no length: it runs until the next phase, so the program ends at your wake-up time.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan"
+            }
+          },
+          "prewake": {
+            "name": "5 · Before waking",
+            "description": "Warming toward getting up.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          },
+          "wake": {
+            "name": "6 · Wake",
+            "description": "A short burst at wake-up time, then the bed switches off.",
+            "data": {
+              "temp": "Temperature",
+              "fan": "Fan",
+              "minutes": "Minutes"
+            }
+          }
+        }
+      },
+      "mornings": {
+        "title": "Mornings",
+        "description": "Morning rules: **best** = the time in the window that most often finds you in light sleep (from your Oura history); **usual** = your usual Oura wake time; **sleep_target** = enough sleep that your nights show little deep sleep and REM, kept in the window; **fixed** = always the latest time.",
+        "data": {
+          "weekday_rule": "Weekday mornings",
+          "weekday_earliest": "Weekday window: earliest",
+          "weekday_latest": "Weekday window: latest (or the fixed time)",
+          "weekend_rule": "Weekend mornings",
+          "weekend_earliest": "Weekend window: earliest",
+          "weekend_latest": "Weekend window: latest (or the fixed time)"
+        }
+      },
+      "limits": {
+        "title": "Limits",
+        "description": "Tonight's plan never goes past these. Without a wake-up time (a nap, or a night shift) the program runs for the night length.",
+        "data": {
+          "length": "Night length without a wake time",
+          "temp_min": "Coolest night temperature (optional)",
+          "temp_max": "Warmest night temperature (optional)",
+          "fan_min": "Lowest night fan",
+          "fan_max": "Highest night fan"
+        }
+      }
+    },
+    "error": {
+      "window": "The latest time must be after the earliest.",
+      "program": "The program doesn't add up: check each phase's temperature, fan and minutes."
+    }
+  },
+  "selector": {
+    "rule": {
+      "options": {
+        "best": "Best time in a window",
+        "usual": "My usual wake time",
+        "sleep_target": "Enough sleep, within a window",
+        "fixed": "A fixed time"
+      }
+    },
+    "preset": {
+      "options": {
+        "warm_air": "Heated air (BedJet style)",
+        "cool_pad": "Cooling pad or cover (Sleepme, Eight Sleep)"
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "night_program": {
+        "name": "Night program"
+      }
+    },
+    "sensor": {
+      "plan": {
+        "name": "Tonight's plan"
+      },
+      "phase": {
+        "name": "Phase",
+        "state": {
+          "off": "Off",
+          "starting": "Starting",
+          "warmup": "Warm-up",
+          "ease": "Ease down",
+          "early": "Deep-sleep hours",
+          "late": "Late night",
+          "prewake": "Before waking",
+          "wake": "Wake"
+        }
+      },
+      "ends": {
+        "name": "Program ends"
+      }
+    }
+  },
+  "services": {
+    "adjust": {
+      "name": "Adjust the bed",
+      "description": "Changes the bed now. During a night program the change holds for the step running now; the next step is set as planned. Turning the bed off ends the program.",
+      "fields": {
+        "temperature": {
+          "name": "Temperature",
+          "description": "Target temperature."
+        },
+        "fan": {
+          "name": "Fan",
+          "description": "Fan speed, as a percentage (beds with percentage fan speeds)."
+        },
+        "fan_mode": {
+          "name": "Fan mode",
+          "description": "One of the bed's own fan modes."
+        },
+        "hvac_mode": {
+          "name": "Mode",
+          "description": "One of the bed's HVAC modes, e.g. heat, cool or off."
+        },
+        "preset_mode": {
+          "name": "Preset",
+          "description": "One of the bed's presets, e.g. Turbo."
+        }
+      }
+    },
+    "back_to_plan": {
+      "name": "Back to plan",
+      "description": "Sets the bed to the step running now, as planned."
+    }
+  }
+}

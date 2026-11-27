@@ -1,0 +1,279 @@
+"""Sign-in and setup, and a whole night on a fake bed, inside a real Home Assistant (test harness)."""
+from __future__ import annotations
+
+import datetime as dt
+import time
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+
+from homeassistant.components.application_credentials import ClientCredential, async_import_client_credential
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_entry_oauth2_flow, entity_registry as er
+from homeassistant.setup import async_setup_component
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
+)
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+
+from custom_components.sleep_climate.const import DOMAIN, OAUTH2_AUTHORIZE, OAUTH2_TOKEN, OURA_API
+from custom_components.sleep_climate.engine import program
+
+from .conftest import oura_history
+
+BED = "climate.bed"
+BIORHYTHM = {
+    "warmup": {"temp": 104, "fan": 35, "minutes": 5},
+    "ease": {"temp": 91, "fan": 35, "minutes": 45},
+    "early": {"temp": 91, "fan": 35, "minutes": 195},
+    "late": {"temp": 84, "fan": 35},
+    "prewake": {"temp": 84, "fan": 35, "minutes": 30},
+    "wake": {"temp": 104, "fan": 50, "minutes": 10},
+}
+START = dt.datetime(2026, 11, 18, 22, 0)  # Wednesday 10 PM (local)
+
+
+@pytest.fixture
+async def setup_credentials(hass: HomeAssistant) -> None:
+    assert await async_setup_component(hass, "application_credentials", {})
+    await async_import_client_credential(hass, DOMAIN, ClientCredential("client-id", "client-secret"), DOMAIN)
+
+
+def mock_oura(aioclient_mock: AiohttpClientMocker, today: dt.date) -> None:
+    aioclient_mock.get(OURA_API + "sleep", json={"data": oura_history(today), "next_token": None})
+    aioclient_mock.get(OURA_API + "daily_readiness", json={"data": [], "next_token": None})
+    aioclient_mock.get(OURA_API + "personal_info", json={"id": "oura-user-1"})
+
+
+def fake_bed(hass: HomeAssistant, state: str = "off") -> None:
+    hass.states.async_set(BED, state, {
+        "hvac_modes": ["off", "heat"], "preset_modes": ["Turbo"], "supported_features": 25,
+        "fan_modes": [f"{p}%" for p in range(5, 101, 5)],
+        "min_temp": 66, "max_temp": 109, "temperature": 80,
+    })
+
+
+@pytest.mark.usefixtures("current_request_with_host", "setup_credentials")
+async def test_sign_in_and_set_up(hass: HomeAssistant, hass_client_no_auth, aioclient_mock: AiohttpClientMocker) -> None:
+    await hass.config.async_set_time_zone("America/Los_Angeles")
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    fake_bed(hass)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    state = config_entry_oauth2_flow._encode_jwt(
+        hass, {"flow_id": result["flow_id"], "redirect_uri": "https://example.com/auth/external/callback"})
+    assert result["url"].startswith(OAUTH2_AUTHORIZE)
+    assert "scope=personal+daily" in result["url"]
+    client = await hass_client_no_auth()
+    resp = await client.get(f"/auth/external/callback?code=abcd&state={state}")
+    assert resp.status == 200
+    aioclient_mock.post(OAUTH2_TOKEN, json={"refresh_token": "r", "access_token": "a", "type": "Bearer",
+                                            "expires_in": 86400})
+    mock_oura(aioclient_mock, dt.date.today())
+    result = await hass.config_entries.flow.async_configure(result["flow_id"])
+    assert result["type"] == "form" and result["step_id"] == "bed"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {
+        "name": "Alex", "climate_entity": BED, "preset": "warm_air",
+        "weekday_rule": "best", "weekday_earliest": "06:00:00", "weekday_latest": "06:45:00",
+        "weekend_rule": "sleep_target", "weekend_earliest": "07:00:00", "weekend_latest": "08:00:00",
+    })
+    # The sleeper's normal program, unchanged (their usual biorhythm), starting from the preset.
+    assert result["type"] == "form" and result["step_id"] == "program"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], BIORHYTHM)
+    assert result["type"] == "create_entry" and result["title"] == "Alex"
+    entry = result["result"]
+    assert [(s["temp"], s["fan"], s["minutes"]) for s in entry.options["program"]] == [
+        (104, 35, 5), (91, 35, 45), (91, 35, 195), (84, 35, None), (84, 35, 30), (104, 50, 10)]
+    assert entry.options["program"][2]["label"] == "Deep-sleep hours"
+    assert entry.unique_id == "oura-user-1"
+    assert entry.options["mornings"]["weekday"] == {"type": "best", "earliest": "06:00", "latest": "06:45"}
+    assert entry.options["hvac_mode"] == "heat"
+    await hass.async_block_till_done()
+    plan = hass.states.get("sensor.sleep_climate_alex_tonight_s_plan")
+    assert plan is not None and plan.state != "unavailable"
+
+
+@pytest.fixture
+async def entry(hass: HomeAssistant, setup_credentials, aioclient_mock, freezer: FrozenDateTimeFactory):
+    await hass.config.async_set_time_zone("America/Los_Angeles")
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    freezer.move_to(START.replace(tzinfo=dt.timezone(dt.timedelta(hours=-8))))
+    mock_oura(aioclient_mock, START.date())
+    fake_bed(hass)
+    e = MockConfigEntry(
+        domain=DOMAIN, title="Alex", unique_id="oura-user-1",
+        data={"auth_implementation": DOMAIN, "token": {"access_token": "a", "refresh_token": "r",
+                                                         "expires_at": time.time() + 10 ** 7, "type": "Bearer"}},
+        options={"climate_entity": BED, "program": program.preset("warm_air", "°F"), "hvac_mode": "heat",
+                 "mornings": {"weekday": {"type": "fixed", "time": "06:40"},
+                              "weekend": {"type": "fixed", "time": "08:00"}},
+                 "length": 480, "fan_min": 20, "fan_max": 50},
+    )
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    return e
+
+
+def switch_id(hass: HomeAssistant) -> str:
+    return er.async_get(hass).async_get_entity_id("switch", DOMAIN, "oura-user-1_night_program")
+
+
+async def test_whole_night(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    temps = async_mock_service(hass, "climate", "set_temperature")
+    modes = async_mock_service(hass, "climate", "set_hvac_mode")
+    fans = async_mock_service(hass, "climate", "set_fan_mode")
+    events = []
+    hass.bus.async_listen("sleep_climate_started", events.append)
+
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(switch_id(hass)).state == "on"
+    assert events and events[0].data["end"].startswith("2026-11-19T06:40")
+    assert temps[-1].data["temperature"] == 100 and fans[-1].data["fan_mode"] == "50%"
+    assert modes[-1].data["hvac_mode"] == "heat"
+    assert hass.states.get("sensor.sleep_climate_alex_phase").state == "warmup"
+    assert hass.states.get("sensor.sleep_climate_alex_program_ends").state.startswith("2026-11-19T14:40")  # UTC
+
+    for expect in (90, 80, 80, 83, 100):  # ease, early, late, prewake, wake
+        sched = hass.states.get("sensor.sleep_climate_alex_phase").attributes["step_ends"]
+        freezer.move_to(dt.datetime.fromisoformat(sched) + dt.timedelta(seconds=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert temps[-1].data["temperature"] == expect
+
+    freezer.move_to(dt.datetime(2026, 11, 19, 6, 41, tzinfo=dt.timezone(dt.timedelta(hours=-8))))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(switch_id(hass)).state == "off"
+    assert hass.states.get("sensor.sleep_climate_alex_phase").state == "off"
+
+
+async def test_switched_off_by_hand(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    modes = async_mock_service(hass, "climate", "set_hvac_mode")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    fake_bed(hass, "heat")
+    freezer.tick(dt.timedelta(minutes=20))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    fake_bed(hass, "off")  # the remote
+    await hass.async_block_till_done()
+    assert hass.states.get(switch_id(hass)).state == "on"  # not yet: could be a Bluetooth blip
+    freezer.tick(dt.timedelta(seconds=31))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(switch_id(hass)).state == "off"
+    assert not [c for c in modes if c.data["hvac_mode"] == "off"]  # already off: not sent again
+
+
+async def test_carries_on_after_reload(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    temps = async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    freezer.tick(dt.timedelta(hours=2))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(switch_id(hass)).state == "on"
+    assert hass.states.get("sensor.sleep_climate_alex_phase").state == "early"
+    assert temps[-1].data["temperature"] == 80
+
+
+async def test_switch_off_turns_bed_off(hass: HomeAssistant, entry) -> None:
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    modes = async_mock_service(hass, "climate", "set_hvac_mode")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    fake_bed(hass, "heat")
+    await hass.services.async_call("switch", "turn_off", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    assert modes[-1].data["hvac_mode"] == "off"
+    assert hass.states.get(switch_id(hass)).state == "off"
+
+
+async def test_settings_menu(hass: HomeAssistant, entry) -> None:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "menu" and result["menu_options"] == ["program", "mornings", "limits"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    assert result["step_id"] == "program"
+    keys = [str(k) for k in result["data_schema"].schema]
+    assert keys == list(program.PHASES)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], BIORHYTHM)
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.options["program"][1]["temp"] == 91
+    assert entry.options["mornings"]["weekday"] == {"type": "fixed", "time": "06:40"}  # untouched
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "mornings"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "weekday_rule": "best", "weekday_earliest": "07:00:00", "weekday_latest": "06:00:00",
+        "weekend_rule": "usual", "weekend_earliest": "07:00:00", "weekend_latest": "09:00:00"})
+    assert result["errors"] == {"weekday_latest": "window"}
+
+
+async def test_no_fan_bed_program_form(hass: HomeAssistant, entry) -> None:
+    hass.states.async_set(BED, "off", {"hvac_modes": ["off", "auto"], "min_temp": 55, "max_temp": 115})
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    early = result["data_schema"].schema["early"].schema.schema
+    assert [str(k) for k in early] == ["temp", "minutes"]
+    no_fan = {k: {f: x for f, x in v.items() if f != "fan"} for k, v in BIORHYTHM.items()}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], no_fan)
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert all(s["fan"] is None for s in entry.options["program"])
+
+
+async def test_controls(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    temps = async_mock_service(hass, "climate", "set_temperature")
+    modes = async_mock_service(hass, "climate", "set_hvac_mode")
+    fans = async_mock_service(hass, "climate", "set_fan_mode")
+    presets = async_mock_service(hass, "climate", "set_preset_mode")
+    sw = switch_id(hass)
+    # Without a program: a plain remote.
+    await hass.services.async_call(DOMAIN, "adjust", {"entity_id": sw, "temperature": 120, "fan": 33}, blocking=True)
+    assert temps[-1].data["temperature"] == 109  # the device's maximum
+    assert fans[-1].data["fan_mode"] == "35%"  # the nearest speed it has
+    await hass.services.async_call(DOMAIN, "adjust", {"entity_id": sw, "preset_mode": "Turbo"}, blocking=True)
+    assert presets[-1].data["preset_mode"] == "Turbo"
+
+    await hass.services.async_call("switch", "turn_on", {"entity_id": sw}, blocking=True)
+    await hass.async_block_till_done()
+    fake_bed(hass, "heat")
+    freezer.tick(dt.timedelta(minutes=60))  # in the deep-sleep hours (80°)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    await hass.services.async_call(DOMAIN, "adjust", {"entity_id": sw, "temperature": 86}, blocking=True)
+    assert temps[-1].data["temperature"] == 86
+    await hass.services.async_call(DOMAIN, "back_to_plan", {"entity_id": sw}, blocking=True)
+    assert temps[-1].data["temperature"] == 80 and fans[-1].data["fan_mode"] == "35%"
+    assert hass.states.get(sw).state == "on"
+    # Off from the controls ends the program.
+    await hass.services.async_call(DOMAIN, "adjust", {"entity_id": sw, "hvac_mode": "off"}, blocking=True)
+    await hass.async_block_till_done()
+    assert modes[-1].data["hvac_mode"] == "off"
+    assert hass.states.get(sw).state == "off"
+
+
+async def test_card_data(hass: HomeAssistant, entry, hass_ws_client) -> None:
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": switch_id(hass)})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    r = msg["result"]
+    assert r["title"] == "Alex" and r["climate_entity"] == BED and r["running"] is False and r["has_fan"] is True
+    assert set(r["entities"]) == {"night_program", "plan", "phase", "ends"}
+    assert r["run"]["end"].startswith("2026-11-19T06:40")  # if started now
+    assert [s["key"] for s in r["run"]["schedule"]] == list(program.PHASES)
+    await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": "switch.nope"})
+    assert not (await client.receive_json())["success"]
