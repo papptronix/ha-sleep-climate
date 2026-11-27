@@ -62,6 +62,24 @@ controls: true   # optional: hide the bed's controls with false
   off ends the program.
 - The ⚙︎ button opens the settings (admins).
 
+### A tile instead of the card
+
+Prefer a plain tile on your dashboard? Add a tile for the Night program switch with `hold_action: none`: a tap starts
+or ends tonight's program (and the pop-up shows), and **pressing and holding the tile opens the bed's controls** in a
+sheet. The sheet opens while your finger is still down, so a long press can never come out as a tap.
+
+```yaml
+type: tile
+entity: switch.sleep_climate_alex_night_program
+hold_action:
+  action: none
+icon_hold_action:
+  action: none
+```
+
+Any card can open the same controls with `tap_action: {action: fire-dom-event, sleep_climate_controls: switch.…}`.
+The card itself takes `chart: false` to show just the status and the controls.
+
 ### Pop-up and AI note
 
 When a program starts, a pop-up shows tonight's chart and what changes, on the phone or browser that started it

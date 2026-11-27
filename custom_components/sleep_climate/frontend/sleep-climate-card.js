@@ -4,11 +4,16 @@
 //   type: custom:sleep-climate-card
 //   entity: switch.sleep_climate_alex_night_program
 //   controls: true        # optional, default true
+//   chart: true           # optional: false shows just the status and the controls
 //   name: Alex's bed      # optional
+//
+// Press and hold any tile of a Night program switch (set its hold_action to "none") to open the bed's controls in a
+// sheet; a tap keeps the tile's own action. A card can also open them with
+// tap_action: {action: fire-dom-event, sleep_climate_controls: switch.…}.
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.2.1";
+const VERSION = "0.2.2";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -149,7 +154,7 @@ const STYLE = `
   td.on { font-weight: 600; }
   .dlt { color: var(--secondary-text-color); font-size: 11px; margin-left: 3px; }
   .ctl-wrap { margin-top: 14px; border-top: 1px solid var(--divider-color); padding-top: 10px; }
-  .ctl-wrap[hidden] { display: none; }
+  .ctl-wrap[hidden], .chartpart[hidden] { display: none; }
   .ctl-wrap, .ctl-wrap * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .ctl-wrap button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; font: inherit; }
   .state { font-size: 13px; color: var(--secondary-text-color); margin-bottom: 4px; }
@@ -220,13 +225,13 @@ class SleepClimateCard extends HTMLElement {
   setConfig(config) {
     if (!config || !config.entity) throw new Error("Pick a Sleep Climate night program switch (entity)");
     const changed = !this._config || this._config.entity !== config.entity;
-    this._config = { controls: true, ...config };
+    this._config = { controls: true, chart: true, ...config };
     if (changed) { this._data = null; this._key = null; }
     this._built = false;
     if (this._hass) { this._build(); this._maybeFetch(); }
   }
 
-  getCardSize() { return this._config?.controls === false ? 5 : 9; }
+  getCardSize() { return this._config?.chart === false ? 5 : this._config?.controls === false ? 5 : 9; }
 
   set hass(hass) {
     this._hass = hass;
@@ -273,11 +278,13 @@ class SleepClimateCard extends HTMLElement {
         <div class="top"><div class="t"><h2 class="name"></h2><div class="sub status"></div></div>
           <button class="gear" title="Settings" aria-label="Settings" hidden>⚙︎</button></div>
         <button class="go"></button>
+        <div class="chartpart" ${c.chart === false ? "hidden" : ""}>
         <div class="key"><span><i class="k1"></i><span class="k1t">Tonight</span></span><span class="kn"><i class="k2"></i>Normal</span>
           <span class="kw"><i class="k3"></i>Warmer</span><span class="kc"><i class="k4"></i>Cooler</span></div>
         <div class="chart"></div>
         <div class="words"></div>
         <details class="steps"><summary>Steps</summary><table></table></details>
+        </div>
         <div class="ctl-wrap" ${c.controls === false ? "hidden" : ""}>
           <div class="state"></div>
           <div class="ctl temp"><button class="pm" data-k="temp" data-d="-1" aria-label="Cooler">−</button>
@@ -626,6 +633,93 @@ if (!window.__sleepClimatePopups) {
   window.__sleepClimatePopups = true;
   setInterval(checkPopups, 1000);
   document.addEventListener("visibilitychange", checkPopups);
+}
+
+// ---------- the controls sheet: press and hold a Night program tile ----------
+function openControls(entityId) {
+  const h = hassNow();
+  if (!h || !h.states[entityId]) return;
+  document.querySelectorAll(".sleep-climate-pop").forEach((n) => n.remove());
+  const host = document.createElement("div");
+  host.className = "sleep-climate-pop";
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `<style>${POPUP_STYLE}
+      .pop { position: relative; padding: 34px 4px calc(10px + env(safe-area-inset-bottom)); }
+      .x { position: absolute; right: 18px; top: 8px; border: 0; background: none; font-size: 26px; line-height: 1;
+           color: var(--secondary-text-color); cursor: pointer; z-index: 1; padding: 2px 6px; }
+      .grab { position: absolute; left: 50%; top: 12px; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px;
+              background: var(--divider-color, #8884); }
+    </style><div class="back"><div class="pop" role="dialog" aria-label="Bed controls">
+      <div class="grab"></div><button class="x" aria-label="Close">×</button></div></div>`;
+  const card = document.createElement("sleep-climate-card");
+  card.setConfig({ entity: entityId, chart: false, controls: true });
+  card.style.cssText = "--ha-card-box-shadow: none; --ha-card-border-width: 0;";
+  root.querySelector(".pop").appendChild(card);
+  card.hass = h;
+  const feed = setInterval(() => {
+    if (!host.isConnected) { clearInterval(feed); return; }
+    const now = hassNow();
+    if (now && now !== card._hass) card.hass = now;
+  }, 300);
+  const close = () => { clearInterval(feed); host.remove(); };
+  root.querySelector(".x").addEventListener("click", close);
+  root.querySelector(".back").addEventListener("click", (e) => { if (e.target.classList.contains("back")) close(); });
+  document.body.appendChild(host);
+}
+
+// Press and hold: the sheet opens after HOLD while the finger is still down, with a haptic tick. Home Assistant's own
+// hold fires only on release and can come out as a tap (which would start or end the program), so the tile's
+// hold_action should be "none". Once the sheet has opened, that press's release and click are swallowed here (window,
+// capture phase: before the tile sees them). Moving the finger (scrolling) cancels the hold.
+const HOLD = 450, MOVE = 10;
+function nightTile(e) {
+  const h = hassNow();
+  for (const n of e.composedPath ? e.composedPath() : []) {
+    if (n && n.tagName === "HUI-TILE-CARD") {
+      const id = n._config && n._config.entity;
+      return id && h && h.entities && h.entities[id] && h.entities[id].platform === "sleep_climate" && id.startsWith("switch.") ? id : null;
+    }
+  }
+  return null;
+}
+if (!window.__sleepClimateHold) {
+  window.__sleepClimateHold = true;
+  let press = null, swallow = 0;
+  const start = (e, x, y) => {
+    if (press) return;
+    const id = nightTile(e);
+    if (!id) return;
+    press = { x, y, t: setTimeout(() => {
+      press = null;
+      swallow = Date.now() + 1500;
+      window.dispatchEvent(new CustomEvent("haptic", { detail: "medium" }));
+      openControls(id);
+    }, HOLD) };
+  };
+  const cancel = () => { if (press) { clearTimeout(press.t); press = null; } };
+  const move = (x, y) => { if (press && Math.hypot(x - press.x, y - press.y) > MOVE) cancel(); };
+  const eat = (e) => {
+    if (Date.now() < swallow) {
+      e.stopPropagation(); e.stopImmediatePropagation();
+      if (e.cancelable) e.preventDefault();
+      if (e.type === "click") swallow = 0;
+      return true;
+    }
+    return false;
+  };
+  const opt = { capture: true, passive: false };
+  window.addEventListener("touchstart", (e) => { const t = e.touches[0]; if (e.touches.length === 1) start(e, t.clientX, t.clientY); else cancel(); }, opt);
+  window.addEventListener("touchmove", (e) => { const t = e.touches[0]; if (t) move(t.clientX, t.clientY); }, opt);
+  window.addEventListener("mousedown", (e) => { if (e.button === 0 && !e.sourceCapabilities?.firesTouchEvents) start(e, e.clientX, e.clientY); }, opt);
+  window.addEventListener("mousemove", (e) => move(e.clientX, e.clientY), opt);
+  for (const ev of ["touchend", "touchcancel", "mouseup", "pointerup", "click"]) {
+    window.addEventListener(ev, (e) => {
+      if (!eat(e)) cancel();
+      else if (ev === "touchend" || ev === "mouseup") setTimeout(() => { if (swallow) swallow = Math.min(swallow, Date.now() + 400); }, 0);
+    }, opt);
+  }
+  window.addEventListener("contextmenu", (e) => { if (nightTile(e)) e.preventDefault(); }, opt);
+  window.addEventListener("ll-custom", (e) => { const id = e.detail && e.detail.sleep_climate_controls; if (id) openControls(id); });
 }
 
 if (!customElements.get("sleep-climate-card")) {
