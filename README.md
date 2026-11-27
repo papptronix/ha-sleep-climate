@@ -89,7 +89,7 @@ Changes apply from the next start; a program that is running carries on.
 |---|---|
 | `switch.…_night_program` | On while tonight's program runs. Off ends it and switches the bed off. |
 | `sensor.…_tonight_s_plan` | Tonight's plan in a few words. Its attributes hold the steps, the changes with reasons and references, and the data behind them. |
-| `sensor.…_phase` | The step running now. Its attributes hold tonight's timed schedule next to the normal one. |
+| `sensor.…_phase` | The step running now. Its attributes hold tonight's timed schedule next to the normal one; while no program runs, the last run (started, ended, how it ended, summary, note). |
 | `sensor.…_program_ends` | When tonight's program ends. |
 
 **Services** (target: the Night program switch)

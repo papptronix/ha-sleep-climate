@@ -454,3 +454,22 @@ async def test_started_by(hass: HomeAssistant, entry, hass_admin_user) -> None:
                                    context=Context(user_id=hass_admin_user.id))
     await hass.async_block_till_done()
     assert entry.runtime_data.runner.run["started_by"] == hass_admin_user.id
+
+
+async def test_last_run_kept(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    """After the program ends, the phase sensor still says what ran, also after a restart."""
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    freezer.move_to(dt.datetime(2026, 11, 19, 6, 41, tzinfo=dt.timezone(dt.timedelta(hours=-8))))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    st = hass.states.get("sensor.sleep_climate_alex_phase")
+    a = st.attributes
+    assert a["last_reason"] == "finished" and a["last_started"].startswith("2026-11-18T22:00")
+    assert a["last_summary"]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.sleep_climate_alex_phase").attributes["last_reason"] == "finished"

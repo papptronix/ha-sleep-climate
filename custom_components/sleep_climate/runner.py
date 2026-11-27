@@ -58,6 +58,9 @@ class NightRunner:
         self.coordinator = coordinator
         self.run: dict[str, Any] | None = None  # the current run (also saved)
         self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+        # The last run that ended (for "what ran last night": the phase sensor shows it while no program runs).
+        self._last_store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}.last")
+        self.last: dict[str, Any] | None = None
         self._task: asyncio.Task | None = None
         self._timer: CALLBACK_TYPE | None = None
         self._off_timer: CALLBACK_TYPE | None = None
@@ -172,17 +175,26 @@ class NightRunner:
                                                   "started": started, "text": text})
         self._notify()
 
+    async def _remember(self, run: dict[str, Any], reason: str) -> None:
+        self.last = {"started": run["started"], "ended": dt_util.now().isoformat(timespec="seconds"), "reason": reason,
+                     "summary": run["summary"], "note": run.get("note"), "plan_used": run.get("plan_used")}
+        await self._last_store.async_save(self.last)
+
     async def async_restore(self) -> None:
         """After a restart: carry on with a run that should still be going."""
+        self.last = await self._last_store.async_load()
+        self._notify()  # the sensors were drawn before this was read
         saved = await self._store.async_load()
         if not saved:
             return
         if dt_util.now() >= dt_util.parse_datetime(saved["end"]):
             await self._store.async_remove()
+            await self._remember(saved, "finished")
             return
         if self.device.is_off:
             # Switched off while Home Assistant was down: that ends the program. Never turn the bed back on.
             await self._store.async_remove()
+            await self._remember(saved, "switched off by hand")
             _LOGGER.info("%s: the device was switched off during the restart; program ended", self.entry.title)
             self.hass.bus.async_fire(EVENT_FINISHED, {"entry_id": self.entry.entry_id, "name": self.entry.title,
                                                       "reason": "switched off by hand", "started": saved["started"]})
@@ -215,6 +227,7 @@ class NightRunner:
             self._off_timer = None
         run, self.run = self.run, None
         await self._store.async_remove()
+        await self._remember(run, reason)
         if turn_off:
             try:
                 await self.device.async_turn_off()

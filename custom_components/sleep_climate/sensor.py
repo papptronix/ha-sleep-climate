@@ -64,7 +64,8 @@ class PhaseSensor(SleepClimateEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any] | None:
         run = self.data.runner.run
         if not run:
-            return None
+            last = self.data.runner.last
+            return {f"last_{k}": v for k, v in last.items()} if last else None
         step = self.data.runner.current or {}
         return {"temperature": step.get("temp"), "fan": step.get("fan"), "step_ends": step.get("end"),
                 **{k: run[k] for k in ("summary", "started", "end", "kind", "plan_used", "schedule",
