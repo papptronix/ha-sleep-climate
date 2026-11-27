@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_CLIMATE, CONF_POPUP, DOMAIN
+from .const import CONF_CLIMATE, CONF_POPUP, CONF_POPUP_PEOPLE, DOMAIN
 
 
 @callback
@@ -45,6 +45,11 @@ def ws_card(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         "run": {k: run.get(k) for k in ("started", "end", "kind", "summary", "plan_used", "schedule", "normal_schedule",
                                         "changes", "note", "note_pending", "started_by")},
         "popup": entry.options.get(CONF_POPUP, True),
+        # Who sees the pop-up when nobody in particular started the program (an automation, a voice assistant):
+        # these people's logins, or everyone when none are picked.
+        "popup_users": [u for u in (
+            (hass.states.get(p).attributes.get("user_id") if hass.states.get(p) else None)
+            for p in entry.options.get(CONF_POPUP_PEOPLE) or []) if u],
         "plan_computed": plan.get("computed") if plan else None,
         "plan_ok": data.coordinator.last_update_success,
         "unit": hass.config.units.temperature_unit,

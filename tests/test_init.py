@@ -487,3 +487,92 @@ async def test_double_tap_ignored(hass: HomeAssistant, entry, freezer: FrozenDat
     await hass.async_block_till_done()
     assert hass.states.get(switch_id(hass)).state == "on"
     assert not [c for c in modes if c.data["hvac_mode"] == "off"]
+
+
+async def test_daytime_start_compares_same_length(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    """A daytime start (more than 15 h before the next wake-up): normal runs as long as tonight's program."""
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    events = []
+    hass.bus.async_listen("sleep_climate_started", events.append)
+    freezer.move_to(dt.datetime(2026, 11, 19, 13, 0, tzinfo=dt.timezone(dt.timedelta(hours=-8))))
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    data = events[-1].data
+    assert data["kind"] == "day"
+    assert data["normal_schedule"][-1]["end"] == data["schedule"][-1]["end"] == data["end"]
+
+
+async def test_oura_history_saved(hass: HomeAssistant, entry, aioclient_mock: AiohttpClientMocker,
+                                  freezer: FrozenDateTimeFactory, hass_storage) -> None:
+    """Two years of nights are read once and saved; after a restart only the recent nights are read."""
+    from yarl import URL
+
+    def sleep_starts() -> list[str]:
+        return [str(URL(str(c[1])).query.get("start_date")) for c in aioclient_mock.mock_calls if str(c[1]).find("/sleep") > 0]
+
+    first = sleep_starts()
+    assert first and first[0] == (START.date() - dt.timedelta(days=730)).isoformat()
+    freezer.tick(dt.timedelta(seconds=31))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    saved = hass_storage[f"sleep_climate.{entry.entry_id}.oura"]["data"]
+    assert saved["sleeps"] and set(next(iter(saved["sleeps"].values()))) <= {
+        "id", "day", "type", "bedtime_start", "bedtime_end", "sleep_phase_5_min", "latency", "deep_sleep_duration",
+        "rem_sleep_duration", "awake_time", "total_sleep_duration", "efficiency", "average_heart_rate",
+        "lowest_heart_rate", "average_hrv"}
+    n = len(first)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    again = sleep_starts()[n:]
+    assert again and all(d >= (START.date() - dt.timedelta(days=9)).isoformat() for d in again)
+
+
+async def test_learns_from_changes(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory, hass_client) -> None:
+    """Warming the late night by hand on 3 of the last nights: Repairs suggests making it the normal; fixing it does."""
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.sleep_climate.engine import learn
+
+    assert await async_setup_component(hass, "repairs", {})
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    runner = entry.runtime_data.runner
+    for night in ("2026-11-16", "2026-11-17"):
+        runner.observations = learn.observe(runner.observations, night, "late", 80, 84)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    issue_id = f"adjust_{entry.entry_id}_late"
+    for _ in range(4):  # to the end of the late night, the bed set to 84 by hand (the plan says 80)
+        ends = hass.states.get("sensor.sleep_climate_alex_phase").attributes["step_ends"]
+        hass.states.async_set(BED, "heat", {"hvac_modes": ["off", "heat"], "temperature": 84, "min_temp": 66,
+                                            "max_temp": 109, "fan_modes": ["35%"]})
+        freezer.move_to(dt.datetime.fromisoformat(ends) + dt.timedelta(seconds=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get("sensor.sleep_climate_alex_phase").state == "prewake"
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert issue is not None and issue.translation_placeholders["to"] == "84"
+    assert hass.states.get("sensor.sleep_climate_alex_tonight_s_plan").attributes["suggestions"][0]["key"] == "late"
+
+    freezer.move_to(START.replace(tzinfo=dt.timezone(dt.timedelta(hours=-8))))  # the test login's token is still valid
+    client = await hass_client()
+    resp = await client.post("/api/repairs/issues/fix", json={"handler": DOMAIN, "issue_id": issue_id})
+    flow = await resp.json()
+    assert flow["step_id"] == "confirm"
+    resp = await client.post(f"/api/repairs/issues/fix/{flow['flow_id']}", json={})
+    assert (await resp.json())["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert next(s for s in entry.options["program"] if s["key"] == "late")["temp"] == 84
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    assert runner.suggestions == []
+
+
+async def test_popup_people(hass: HomeAssistant, entry, hass_ws_client) -> None:
+    hass.states.async_set("person.alex", "home", {"user_id": "u-alex"})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "popup_people": ["person.alex"]})
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": switch_id(hass)})
+    assert (await client.receive_json())["result"]["popup_users"] == ["u-alex"]

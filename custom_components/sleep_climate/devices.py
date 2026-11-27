@@ -104,6 +104,20 @@ class ClimateBed:
             return None, None
         return s.attributes.get(ATTR_MIN_TEMP), s.attributes.get(ATTR_MAX_TEMP)
 
+    def target_temp(self) -> float | None:
+        """The temperature the device is set to now (None while it is off or can't be reached)."""
+        s = self.state
+        if s is None or s.state in (STATE_UNAVAILABLE, STATE_UNKNOWN, HVACMode.OFF):
+            return None
+        t = s.attributes.get(ATTR_TEMPERATURE)
+        if t is None:
+            lo, hi = s.attributes.get(ATTR_TARGET_TEMP_LOW), s.attributes.get(ATTR_TARGET_TEMP_HIGH)
+            t = (float(lo) + float(hi)) / 2 if lo is not None and hi is not None else None
+        try:
+            return float(t) if t is not None else None
+        except (TypeError, ValueError):
+            return None
+
     def remote_presets(self) -> list[str]:
         """Preset modes the card's controls offer (e.g. a boost mode)."""
         s = self.state

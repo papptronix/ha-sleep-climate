@@ -1,0 +1,183 @@
+"""The dashboard side (sleep-climate-card.js) in a real browser engine, against a stand-in Home Assistant page.
+
+Run on its own (not with the Home Assistant tests, whose plugin runs an event loop):
+  pip install -r requirements_frontend.txt && python -m playwright install chromium
+  PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -c tests_frontend/pytest.ini tests_frontend
+(BROWSER=webkit uses Safari's engine.)
+"""
+from __future__ import annotations
+
+import datetime as dt
+import os
+import pathlib
+
+import importlib.util
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+# The engine's program.py alone (importing it through the package would need Home Assistant).
+_spec = importlib.util.spec_from_file_location(
+    "sc_program", pathlib.Path(__file__).parents[1] / "custom_components/sleep_climate/engine/program.py")
+program = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(program)
+
+PAGE = (pathlib.Path(__file__).parent / "page.html").resolve().as_uri()
+SW = "switch.sleep_climate_alex_night_program"
+TZ = dt.timezone(dt.timedelta(hours=-8))
+NOW = dt.datetime(2026, 11, 28, 1, 0, tzinfo=TZ)
+NOTE = "Your late night runs 2° warmer, since you woke at 3:10 AM."
+BED = {"state": "heat", "attributes": {"hvac_modes": ["off", "cool", "heat", "dry"], "preset_modes": ["Turbo"],
+                                       "fan_modes": [f"{p}%" for p in range(5, 101, 5)], "fan_mode": "35%",
+                                       "temperature": 82, "current_temperature": 81, "min_temp": 66, "max_temp": 109},
+       "last_updated": "a"}
+
+
+def card_data(**run_extra) -> dict:
+    start, end = dt.datetime(2026, 11, 27, 22, 30, tzinfo=TZ), dt.datetime(2026, 11, 28, 6, 45, tzinfo=TZ)
+    normal = program.preset("warm_air", "°F")
+    tonight = [dict(s, normal_temp=s["temp"], normal_fan=s["fan"]) for s in normal]
+    tonight[3].update(temp=82, fan=30)
+    run = {"started": start.isoformat(), "end": end.isoformat(), "kind": "weekday", "summary": "late night +2°",
+           "plan_used": True, "schedule": program.schedule(tonight, start, end),
+           "normal_schedule": program.schedule(normal, start, end), "started_by": "u1", "note": None,
+           "note_pending": False,
+           "changes": [{"short": "Late night +2°: restless late last night",
+                        "refs": [{"t": "Haskell 1981", "u": "https://pubmed.ncbi.nlm.nih.gov/6165549/"}]}]}
+    run.update(run_extra)
+    return {"entry_id": "x", "title": "Alex", "climate_entity": "climate.bed", "running": True, "index": 2, "run": run,
+            "entities": {"night_program": SW, "plan": "sensor.p", "phase": "sensor.ph", "ends": "sensor.e"},
+            "unit": "°F", "presets": ["Turbo"], "has_fan": True, "device_kind": "bedjet", "popup": True,
+            "popup_users": []}
+
+
+def states(on=True) -> dict:
+    return {SW: {"state": "on" if on else "off", "last_changed": NOW.isoformat(), "last_updated": "1"},
+            "climate.bed": BED}
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as p:
+        b = getattr(p, os.environ.get("BROWSER", "chromium")).launch()
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def page(browser):
+    ctx = browser.new_context(viewport={"width": 430, "height": 900}, timezone_id="America/Los_Angeles")
+    pg = ctx.new_page()
+    pg.errors = []
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)))
+    pg.clock.install(time=NOW)
+    pg.goto(PAGE)
+    yield pg
+    assert pg.errors == []
+    ctx.close()
+
+
+def setup(page, **opts):
+    opts.setdefault("data", card_data())
+    opts.setdefault("states", states())
+    page.evaluate("(o) => __setup(o)", opts)
+
+
+SHEET = "document.querySelector('.sleep-climate-pop')"
+
+
+def in_sheet(page, js):
+    card = f"{SHEET}.shadowRoot.querySelector('sleep-climate-card').shadowRoot"
+    return page.evaluate(f"(() => {{ const s = {card}; return {js}; }})()")
+
+
+def test_card_renders(page):
+    setup(page, card=True)
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")
+    text = page.evaluate("__card.shadowRoot.querySelector('.words').innerText")
+    assert "Late night +2°" in text and "Haskell 1981" in text
+    assert page.evaluate("__card.shadowRoot.querySelectorAll('svg path.tonight').length") == 1
+    assert page.evaluate("__card.shadowRoot.querySelector('.status').textContent").startswith("Deep-sleep hours · 80°")
+
+
+def test_popup_fills_in_the_note(page):
+    just_now = (NOW - dt.timedelta(seconds=2)).isoformat()  # "Writing…" shows only right after a start
+    setup(page, data=card_data(note_pending=True, started=just_now), noteLater=NOTE)
+    page.clock.run_for(1500)
+    words = f"{SHEET}.shadowRoot.querySelector('.words').innerText"
+    assert page.evaluate(words) == "Writing tonight's summary…"
+    page.clock.run_for(4500)
+    assert NOTE in page.evaluate(words)
+    assert "Tonight's steps" in page.evaluate(f"{SHEET}.shadowRoot.querySelector('details').innerText")
+    page.evaluate(f"{SHEET}.shadowRoot.querySelector('.ok').click()")
+    page.clock.run_for(3000)
+    assert not page.evaluate(f"!!{SHEET}")  # once per start
+
+
+@pytest.mark.parametrize(("started_by", "popup", "people", "shown"), [
+    ("u2", True, [], False),       # someone else started it
+    ("u1", False, [], False),      # pop-up turned off
+    (None, True, [], True),        # an automation: everyone
+    (None, True, ["u2"], False),   # an automation: only the people picked
+    (None, True, ["u1"], True),
+])
+def test_who_sees_the_popup(page, started_by, popup, people, shown):
+    data = card_data(started_by=started_by, note=NOTE)
+    data.update(popup=popup, popup_users=people)
+    setup(page, data=data)
+    page.clock.run_for(2500)
+    assert page.evaluate(f"!!{SHEET}") is shown
+
+
+def test_hold_opens_the_controls(page):
+    setup(page, states=states(on=True))
+    page.mouse.move(100, 40)
+    page.mouse.down()
+    page.clock.run_for(150)
+    page.mouse.up()
+    page.clock.run_for(800)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")  # (a start pop-up, not the sheet)
+    assert page.evaluate("__tileClicks") == 1  # a tap is the tile's own
+    page.mouse.down()
+    page.clock.run_for(600)
+    assert page.evaluate(f"!!{SHEET}")  # opens while the finger is down
+    blocked = page.evaluate("(() => { const e = new Event('selectstart', {cancelable: true, bubbles: true});"
+                            " document.getElementById('tile').dispatchEvent(e); return e.defaultPrevented; })()")
+    assert blocked  # no text selection under the finger
+    page.mouse.up()
+    page.clock.run_for(1200)
+    assert page.evaluate("__tileClicks") == 1  # the release didn't reach the tile
+    assert in_sheet(page, "s.querySelector('ha-card')") is None  # no card box inside the sheet
+    assert in_sheet(page, "[...s.querySelectorAll('.chips.modes button')].map(b => b.textContent)") == [
+        "Heat", "Cool", "Dry", "Turbo"]
+    page.evaluate(f"{SHEET}.remove()")
+    page.mouse.down()
+    page.mouse.move(100, 90, steps=4)  # scrolling cancels
+    page.clock.run_for(600)
+    page.mouse.up()
+    assert not page.evaluate(f"!!{SHEET}")
+
+
+def test_controls_call_the_integration(page):
+    setup(page, card=True)
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")
+    plus = "__card.shadowRoot.querySelector('[data-k=temp][data-d=\"1\"]').click()"
+    page.evaluate(plus)
+    page.evaluate(plus)
+    page.clock.run_for(800)
+    calls = [c for c in page.evaluate("__calls") if c[0] == "sleep_climate"]
+    assert calls[-1][1] == "adjust" and calls[-1][2] == {"temperature": 84}
+    page.evaluate("__card.shadowRoot.querySelector('.plan').click()")
+    assert page.evaluate("__calls")[-1][1] == "back_to_plan"
+
+
+def test_translations_fall_back_to_english(page):
+    page.evaluate("STRINGS.de = { tonight: 'Heute Nacht', phase_early: 'Tiefschlafstunden' }")
+    setup(page, card=True, language="de-DE")
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")
+    assert page.evaluate("__card.shadowRoot.querySelector('.k1t').textContent") == "Heute Nacht"
+    assert page.evaluate("__card.shadowRoot.querySelector('.status').textContent").startswith("Tiefschlafstunden")
+    assert page.evaluate("__card.shadowRoot.querySelector('.go').textContent") == "End tonight's program"

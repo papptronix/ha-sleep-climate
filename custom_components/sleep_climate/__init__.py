@@ -61,6 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SleepClimateConfigEntry)
     session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
     device = device_for(hass, entry.options[CONF_CLIMATE], entry.options.get(CONF_HVAC_MODE))
     coordinator = PlanCoordinator(hass, entry, OuraClient(session), device)
+    await coordinator.async_load_history()
     # Not async_config_entry_first_refresh: with Oura down the bed still runs its normal program. A failed sign-in
     # still starts re-authentication.
     await coordinator.async_refresh()

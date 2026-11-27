@@ -17,6 +17,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_point_in_time, async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -37,7 +38,7 @@ from .const import (
 )
 from .coordinator import PlanCoordinator
 from .devices import ClimateBed
-from .engine import program
+from .engine import learn, program
 from .summary import WAIT, prompt, text_of
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,6 +62,10 @@ class NightRunner:
         # The last run that ended (for "what ran last night": the phase sensor shows it while no program runs).
         self._last_store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}.last")
         self.last: dict[str, Any] | None = None
+        # What the bed was set to at the end of each night phase (learning from the sleeper's own changes).
+        self._learn_store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}.learn")
+        self.observations: list[dict[str, Any]] = []
+        self.suggestions: list[dict[str, Any]] = []
         self._task: asyncio.Task | None = None
         self._timer: CALLBACK_TYPE | None = None
         self._off_timer: CALLBACK_TYPE | None = None
@@ -105,6 +110,10 @@ class NightRunner:
         steps = plan["steps"] if fresh else normal
         end, kind = program.resolve_end(mornings, now, length)
         normal_end, _ = program.resolve_end(fallback, now, length)
+        if kind == "day":
+            # A daytime start (a nap, a night shift) runs the sleeper's usual time in bed; "normal" compares like
+            # with like: the same length, so only real differences (temperature, fan) show.
+            normal_end = end
         summary = plan["summary"] if fresh else "Normal (no fresh Oura plan)"
         if abs((end - normal_end).total_seconds()) > 60:
             summary += f" · until {_ampm(end)}"
@@ -183,6 +192,8 @@ class NightRunner:
     async def async_restore(self) -> None:
         """After a restart: carry on with a run that should still be going."""
         self.last = await self._last_store.async_load()
+        self.observations = ((await self._learn_store.async_load()) or {}).get("observations") or []
+        self.update_suggestions()
         self._notify()  # the sensors were drawn before this was read
         saved = await self._store.async_load()
         if not saved:
@@ -319,11 +330,54 @@ class NightRunner:
         self._timer = None
         self._start(self._finish("finished", turn_off=True))
 
+    # ----- learning from the sleeper's own changes -----
+    def _observe_end_of(self, i: int) -> None:
+        """Step i is over: note what the bed is set to, against the plan (a change from the remote, app or controls
+        during the step shows up here)."""
+        step = self.run["schedule"][i]
+        if self.run.get("index") != i or step["key"] not in program.NIGHT_PHASES:
+            return
+        night = dt_util.as_local(dt_util.parse_datetime(self.run["started"])).date().isoformat()
+        self.observations = learn.observe(self.observations, night, step["key"], step["temp"], self.device.target_temp())
+        self._learn_store.async_delay_save(lambda: {"observations": self.observations}, 10)
+        self.update_suggestions()
+
+    @callback
+    def update_suggestions(self) -> None:
+        """A Repairs suggestion for each phase the sleeper keeps changing the same way; removed when that stops."""
+        unit = self.hass.config.units.temperature_unit
+        self.suggestions = learn.suggestions(self.observations, self.entry.options[CONF_PROGRAM], unit)
+        want = {s["key"]: s for s in self.suggestions}
+        for key in program.NIGHT_PHASES:
+            issue_id = f"adjust_{self.entry.entry_id}_{key}"
+            s = want.get(key)
+            if s is None:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+                continue
+            ir.async_create_issue(
+                self.hass, DOMAIN, issue_id, is_fixable=True, is_persistent=False,
+                severity=ir.IssueSeverity.WARNING, translation_key="adjust_suggestion",
+                translation_placeholders={"name": self.entry.title, "phase": s["label"].lower(), "from": f"{s['from']}",
+                                          "to": f"{s['to']}", "unit": unit, "nights": f"{s['nights']}", "of": f"{s['of']}",
+                                          "direction": "warmer" if s["to"] > s["from"] else "cooler"},
+                data={"entry_id": self.entry.entry_id, "key": key, "to": s["to"]})
+
+    async def async_apply_suggestion(self, key: str, to: float) -> None:
+        """Make a phase's suggested temperature the normal one (from Repairs)."""
+        prog = [dict(s, temp=to) if s["key"] == key else s for s in self.entry.options[CONF_PROGRAM]]
+        self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, CONF_PROGRAM: prog})
+        self.observations = learn.forget(self.observations, key)
+        await self._learn_store.async_save({"observations": self.observations})
+        self.update_suggestions()
+        await self.coordinator.async_request_refresh()
+
     async def _run_step(self, i: int) -> None:
         """Send step i. A device that can't be reached, or a command that fails (a Bluetooth link dropping), skips
         this step: the program carries on and the next step tries again."""
         sched = self.run["schedule"]
         step = sched[i]
+        if i > 0:
+            self._observe_end_of(i - 1)
         end = dt_util.parse_datetime(step["end"])
         self._unsent = i
         for attempt in range(1, STEP_ATTEMPTS + 1):

@@ -104,10 +104,19 @@ settings (admins). Any card can open the controls sheet with
 **Settings → Devices & services → Sleep Climate → Configure:**
 - **Normal program:** your unmodified program, phase by phase.
 - **Mornings:** how weekdays and weekends end (below).
-- **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, and the fan range.
-- **AI note and pop-up:** the pop-up on or off, and the AI task that writes the note (optional).
+- **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, and
+  an optional bedroom temperature sensor.
+- **AI note and pop-up:** the pop-up on or off, who sees it when an automation or a voice assistant starts the program
+  (everyone, unless you pick people), and the AI task that writes the note (optional).
 
 Changes apply from the next start; a program that is running carries on.
+
+### It learns from you
+
+When you change the bed during a program (from its remote, its app or the controls), Sleep Climate notes what it was
+set to at the end of each phase. If you set a phase warmer or cooler than planned on 3 of its last 5 nights, it
+suggests making that your normal, under **Settings → Repairs**: *"Alex: make the late night 84°F normally?"* Submit and
+your normal program changes; ignore it and nothing does. Tonight's plan keeps adjusting from your Oura data on top.
 
 **Entities** (per sleeper):
 
@@ -160,6 +169,7 @@ start.
 | Skin temperature well below baseline | night +1 °F, less air | Tsuzuki 2008 |
 | Low HRV balance or resting heart rate score | deep-sleep hours −1 °F | Okamoto-Mizuno 2012 |
 | When your deep sleep usually happens | deep-sleep hours end where 75% of your deep sleep is done (2–4 h) | Haskell 1981 |
+| The bedroom is cool (under 64 °F) or warm (over 72 °F), with a room sensor | deep-sleep hours and late night 1–3 °F warmer or cooler | Okamoto-Mizuno 2012 |
 
 **Limits on every plan:**
 - No night step moves more than 6 °F (3.5 °C) from your normal program, or past the device's limits or your own.
@@ -189,6 +199,22 @@ with:
 pip install -r requirements_test.txt
 pytest
 ```
+
+The dashboard side (card, pop-up, press and hold) has its own tests in a real browser engine:
+
+```sh
+pip install -r requirements_frontend.txt && python -m playwright install chromium
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -c tests_frontend/pytest.ini tests_frontend
+```
+
+## Translations
+
+The setup and settings screens use Home Assistant's translation files
+([`translations/`](custom_components/sleep_climate/translations)): add `<language>.json` next to `en.json`. The words
+on the card and in the pop-ups are in one table at the top of
+[`sleep-climate-card.js`](custom_components/sleep_climate/frontend/sleep-climate-card.js): copy its `en` block under
+your language code and translate the values. Anything not translated falls back to English. The AI note is written in
+Home Assistant's language already.
 
 ## Roadmap
 

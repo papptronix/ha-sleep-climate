@@ -27,6 +27,8 @@ CONF_FAN_MAX: Final = "fan_max"
 CONF_LENGTH: Final = "length"
 CONF_AI_TASK: Final = "ai_task_entity"
 CONF_POPUP: Final = "popup"
+CONF_POPUP_PEOPLE: Final = "popup_people"
+CONF_ROOM_SENSOR: Final = "room_sensor"
 
 RULES: Final = ["best", "usual", "sleep_target", "fixed"]
 DEFAULT_LENGTH: Final = 480

@@ -40,7 +40,8 @@ class PlanSensor(SleepClimateEntity, SensorEntity):
         d = self.data.coordinator.data
         if not d:
             return None
-        return {k: d[k] for k in ("computed", "for_night", "steps", "changes", "facts", "mornings")}
+        return {**{k: d[k] for k in ("computed", "for_night", "steps", "changes", "facts", "mornings")},
+                "suggestions": self.data.runner.suggestions}
 
 
 class PhaseSensor(SleepClimateEntity, SensorEntity):

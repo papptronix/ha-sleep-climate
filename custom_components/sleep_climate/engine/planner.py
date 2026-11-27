@@ -35,6 +35,7 @@ from .program import NIGHT_PHASES, delta_f_to_unit
 BASELINE_NIGHTS = 60
 WAKE_NIGHTS = 45
 MAX_SHIFT_F = 6
+ROOM_BAND_F = (64, 72)  # a comfortable bedroom: below it the bed adds warmth, above it the bed cools down
 EARLY_RANGE = (120, 240)  # deep-sleep hours, minutes
 DEEP_SHARE = 0.75
 SLEEP_TARGET_DEFAULT = 450  # 7 h 30 min asleep until the sleeper's own nights say otherwise
@@ -216,6 +217,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                     {"type": "usual"} | {"type": "best", "earliest": "HH:MM", "latest": "HH:MM"} |
                     {"type": "sleep_target", "earliest": "HH:MM", "latest": "HH:MM"}
       length        minutes from the start when a morning has no time yet (and for daytime starts without data)
+      room_temp     the bedroom's temperature now, in `unit` (optional: a room sensor)
     wake: best_wake()'s result for the profile's "best" windows (computed less often: it reads 2 years of nights).
     """
     unit = profile.get("unit", "°F")
@@ -384,6 +386,27 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         change(["early"], dtemp_f=-1, why=f"Oura flags your {' and '.join(low)}: deep-sleep hours {fmt(1)} cooler.",
                science="Heat raises the night-time heart rate (Okamoto-Mizuno 2012).",
                short=f"Deep-sleep hours −{fmt(1)}: low {' and '.join(low).replace('HRV balance', 'HRV')}")
+
+    # room: the bedroom's temperature (an optional sensor). A cool room draws heat from the sleeper, a warm one holds
+    # it in: the night steps make up 1 °F for every 3 °F outside a comfortable band, at most 3 °F.
+    room = profile.get("room_temp")
+    if room is not None:
+        room_f = room if unit == "°F" else room * 9 / 5 + 32
+        facts["room_temp"] = room
+        lo_f, hi_f = ROOM_BAND_F
+        science = ("A cool or warm bedroom shifts the bed's microclimate; sleep is deepest and least broken near "
+                   "thermoneutral, and the bed can make up for the room (Okamoto-Mizuno 2012).")
+        shown = f"{room:.0f}°" if unit == "°F" else f"{room:.1f}°".replace(".0°", "°")
+        if room_f < lo_f:
+            add = min(3, 1 + int((lo_f - room_f) // 3))
+            change(["early", "late"], dtemp_f=add, science=science,
+                   why=f"The bedroom is cool ({shown}): deep-sleep hours and late night {fmt(add)} warmer.",
+                   short=f"Night +{fmt(add)}: cool bedroom ({shown})")
+        elif room_f > hi_f:
+            cut = min(3, 1 + int((room_f - hi_f) // 3))
+            change(["early", "late"], dtemp_f=-cut, science=science,
+                   why=f"The bedroom is warm ({shown}): deep-sleep hours and late night {fmt(cut)} cooler.",
+                   short=f"Night −{fmt(cut)}: warm bedroom ({shown})")
 
     # ----- caps -----
     shift = deg(MAX_SHIFT_F)

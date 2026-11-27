@@ -71,3 +71,19 @@ def test_schedule_ends_at_end():
     sched = program.schedule(program.preset("warm_air", "°F"), now, end)
     assert sched[0]["start"] == now.isoformat() and sched[-1]["end"] == end.isoformat()
     assert [s["key"] for s in sched] == list(program.PHASES)
+
+
+def test_learn_suggestions():
+    from custom_components.sleep_climate.engine import learn
+
+    normal = program.preset("warm_air", "°F")
+    obs = []
+    for night, setting in (("11-20", 86), ("11-21", 80), ("11-22", 85), ("11-23", 86), ("11-24", 82)):
+        obs = learn.observe(obs, night, "late", 82, setting)  # planned 82 (normal 80 +2 from Oura)
+    obs = learn.observe(obs, "11-24", "late", 82, 83)  # the same night again: replaces, doesn't add
+    s = learn.suggestions(obs, normal, "°F")
+    assert s == [{"key": "late", "label": "Late night", "from": 80, "to": 84, "nights": 4, "of": 5}]
+    assert learn.suggestions(learn.forget(obs, "late"), normal, "°F") == []
+    assert learn.observe([], "11-24", "wake", 100, 104) == []  # warm-up and wake don't count
+    two = learn.observe(learn.observe([], "a", "early", 80, 82), "b", "early", 80, 81)
+    assert learn.suggestions(two, normal, "°F") == []  # not enough nights yet

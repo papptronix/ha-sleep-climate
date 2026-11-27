@@ -83,3 +83,27 @@ def test_plan_mornings_rules():
     assert p["mornings"]["weekday"]["wake"] == "06:40"
     assert p["mornings"]["weekend"]["sleep_min"] in (420, 450, 480)
     assert p["mornings"]["day"]["minutes"] > 0
+
+
+def test_room_temperature():
+    from custom_components.sleep_climate.engine import planner
+
+    from .conftest import oura_history
+    today = dt.date(2026, 11, 18)
+    nights = planner.nights_by_day(oura_history(today))
+    base = {"normal": program.preset("warm_air", "°F"), "unit": "°F", "fan_min": 20, "fan_max": 50, "mornings": {},
+            "length": 480}
+
+    def late(room):
+        p = planner.plan(nights, {}, dict(base, room_temp=room), today)
+        return next(s for s in p["steps"] if s["key"] == "late"), p
+
+    ok, p = late(68)
+    assert not [c for c in p["changes"] if "bedroom" in c["short"]]
+    cold, p = late(58)  # 6 °F under the band: +3 °F
+    assert any("cool bedroom" in c["short"] for c in p["changes"])
+    assert cold["temp"] - ok["temp"] == 3
+    warm, p = late(76)  # 4 °F over: -2 °F
+    assert warm["temp"] - ok["temp"] == -2
+    pc = planner.plan(nights, {}, dict(base, normal=program.preset("warm_air", "°C"), unit="°C", room_temp=14.0), today)
+    assert any("cool bedroom (14°)" in c["short"] for c in pc["changes"])

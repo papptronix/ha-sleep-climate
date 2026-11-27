@@ -36,8 +36,10 @@ from .const import (
     CONF_MORNINGS,
     CONF_NAME,
     CONF_POPUP,
+    CONF_POPUP_PEOPLE,
     CONF_PRESET,
     CONF_PROGRAM,
+    CONF_ROOM_SENSOR,
     CONF_TEMP_MAX,
     CONF_TEMP_MIN,
     DEFAULT_FAN_RANGE,
@@ -287,13 +289,16 @@ class OptionsFlow(OptionsFlowWithReload):
         o = self.config_entry.options
         if user_input is not None:
             new = {**o, CONF_POPUP: bool(user_input.get(CONF_POPUP, True))}
-            if user_input.get(CONF_AI_TASK):
-                new[CONF_AI_TASK] = user_input[CONF_AI_TASK]
-            else:
-                new.pop(CONF_AI_TASK, None)
+            for k in (CONF_AI_TASK, CONF_POPUP_PEOPLE):
+                if user_input.get(k):
+                    new[k] = user_input[k]
+                else:
+                    new.pop(k, None)
             return self.async_create_entry(data=new)
         schema = {
             vol.Required(CONF_POPUP, default=o.get(CONF_POPUP, True)): BooleanSelector(),
+            vol.Optional(CONF_POPUP_PEOPLE, description={"suggested_value": o.get(CONF_POPUP_PEOPLE)}): EntitySelector(
+                EntitySelectorConfig(domain="person", multiple=True)),
             vol.Optional(CONF_AI_TASK, description={"suggested_value": o.get(CONF_AI_TASK)}): EntitySelector(
                 EntitySelectorConfig(domain="ai_task")),
         }
@@ -303,6 +308,10 @@ class OptionsFlow(OptionsFlowWithReload):
         o = self.config_entry.options
         if user_input is not None:
             new = {**o, CONF_LENGTH: int(user_input[CONF_LENGTH])}
+            if user_input.get(CONF_ROOM_SENSOR):
+                new[CONF_ROOM_SENSOR] = user_input[CONF_ROOM_SENSOR]
+            else:
+                new.pop(CONF_ROOM_SENSOR, None)
             for k in (CONF_FAN_MIN, CONF_FAN_MAX):
                 if k in user_input:
                     new[k] = int(user_input[k])
@@ -315,6 +324,8 @@ class OptionsFlow(OptionsFlowWithReload):
         schema = {
             vol.Required(CONF_LENGTH, default=o.get(CONF_LENGTH, DEFAULT_LENGTH)): NumberSelector(
                 NumberSelectorConfig(min=240, max=720, step=5, unit_of_measurement="min", mode=NumberSelectorMode.BOX)),
+            vol.Optional(CONF_ROOM_SENSOR, description={"suggested_value": o.get(CONF_ROOM_SENSOR)}): EntitySelector(
+                EntitySelectorConfig(domain="sensor", device_class="temperature")),
             vol.Optional(CONF_TEMP_MIN, description={"suggested_value": o.get(CONF_TEMP_MIN)}): NumberSelector(
                 NumberSelectorConfig(min=4, max=120, step=0.5, mode=NumberSelectorMode.BOX)),
             vol.Optional(CONF_TEMP_MAX, description={"suggested_value": o.get(CONF_TEMP_MAX)}): NumberSelector(

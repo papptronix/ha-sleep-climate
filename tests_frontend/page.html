@@ -1,0 +1,51 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- A stand-in for the Home Assistant frontend: just enough for sleep-climate-card.js (tests_frontend/test_card.py). -->
+<style>
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #f5f5f5; color: #212121;
+         --primary-color: #03a9f4; --text-primary-color: #fff; --primary-text-color: #212121; --secondary-text-color: #727272;
+         --divider-color: rgba(0,0,0,.12); --card-background-color: #fff; --primary-background-color: #fafafa; }
+  hui-tile-card, hui-button-card { display: block; width: 200px; height: 56px; background: #ddd; border-radius: 12px; }
+  #wrap { max-width: 420px; margin-top: 16px; }
+</style></head>
+<body>
+<home-assistant></home-assistant>
+<hui-tile-card id="tile"></hui-tile-card>
+<div id="wrap"></div>
+<script>
+  // ha-card draws a box the way a dashboard theme would; the controls sheet must not use it.
+  customElements.define("ha-card", class extends HTMLElement {
+    connectedCallback() { Object.assign(this.style, { display: "block", background: "var(--card-background-color)", border: "1px solid #0002", borderRadius: "16px" }); }
+  });
+  customElements.define("hui-tile-card", class extends HTMLElement {});
+  window.__calls = [];
+  window.__tileClicks = 0;
+  window.__setup = (opts) => {
+    const { data, states, userId = "u1", card = false, language = "en", noteLater = null } = opts;
+    const started = Date.now();
+    const hass = {
+      states, user: { id: userId, is_admin: true }, locale: { language },
+      entities: { [data.entities.night_program]: { platform: "sleep_climate" } },
+      callWS: async (m) => {
+        window.__calls.push(["ws", m]);
+        const d = JSON.parse(JSON.stringify(data));
+        if (noteLater && Date.now() - started > 2500) { d.run.note = noteLater; d.run.note_pending = false; }
+        return d;
+      },
+      callService: async (domain, service, svcData, target) => { window.__calls.push([domain, service, svcData, target]); },
+    };
+    document.querySelector("home-assistant").hass = hass;
+    const tile = document.getElementById("tile");
+    tile._config = { entity: data.entities.night_program };
+    tile.addEventListener("click", () => window.__tileClicks++);
+    if (card) {
+      const el = document.createElement("sleep-climate-card");
+      el.setConfig({ entity: data.entities.night_program, ...(card === true ? {} : card) });
+      document.getElementById("wrap").appendChild(el);
+      el.hass = hass;
+      window.__card = el;
+    }
+  };
+</script>
+<script src="../custom_components/sleep_climate/frontend/sleep-climate-card.js"></script>
+</body></html>

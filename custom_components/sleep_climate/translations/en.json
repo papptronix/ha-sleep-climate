@@ -191,21 +191,23 @@
       },
       "limits": {
         "title": "Limits",
-        "description": "Tonight's plan never goes past these. Without a wake-up time (a nap, or a night shift) the program runs for the night length.",
+        "description": "Tonight's plan never goes past these. Without a wake-up time (a nap, or a night shift) the program runs for the night length. With a bedroom temperature sensor, a cool bedroom makes the night a little warmer and a warm one a little cooler.",
         "data": {
           "length": "Night length without a wake time",
           "temp_min": "Coolest night temperature (optional)",
           "temp_max": "Warmest night temperature (optional)",
           "fan_min": "Lowest night fan",
-          "fan_max": "Highest night fan"
+          "fan_max": "Highest night fan",
+          "room_sensor": "Bedroom temperature sensor (optional)"
         }
       },
       "summary": {
         "title": "AI note and pop-up",
-        "description": "When a program starts, a pop-up shows tonight's chart on the phone or browser that started it. Pick an AI task to add one or two sentences on what changes tonight and why; without one, the plan's own short lines are shown. Only tonight's plan is sent to the AI: the steps, the changes and their reasons, and the end time.",
+        "description": "When a program starts, a pop-up shows tonight's program on the phone or browser that started it. When an automation or a voice assistant starts it, the pop-up goes to the people picked below (everyone, if nobody is picked). Pick an AI task to add one or two sentences on what changes tonight and why; without one, the plan's own short lines are shown. Only tonight's plan is sent to the AI: the steps, the changes and their reasons, and the end time.",
         "data": {
           "popup": "Pop-up when a program starts",
-          "ai_task_entity": "AI task for the note (optional)"
+          "ai_task_entity": "AI task for the note (optional)",
+          "popup_people": "When an automation or voice assistant starts it, show the pop-up to"
         }
       }
     },
@@ -288,6 +290,19 @@
     "back_to_plan": {
       "name": "Back to plan",
       "description": "Sets the bed to the step running now, as planned."
+    }
+  },
+  "issues": {
+    "adjust_suggestion": {
+      "title": "{name}: make the {phase} {to}{unit} normally?",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Make the {phase} {to}{unit}?",
+            "description": "On {nights} of the last {of} nights you set the {phase} {direction} than planned. Make {to}{unit} your normal {phase} instead of {from}{unit}? Tonight's plan still adjusts it from your Oura data. You can change it back under Configure → Normal program."
+          }
+        }
+      }
     }
   }
 }

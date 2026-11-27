@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.2.6";
+const VERSION = "0.3.0";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -50,7 +50,7 @@ function chartSvg(run, { width = 360, height = 150, lang, now = true } = {}) {
   const Y = (v) => pad.t + (1 - (v - y0) / (y1 - y0 || 1)) * (height - pad.t - pad.b);
   const path = (list) => list.map((s, i) =>
     `${i ? "L" : "M"}${X(s.start).toFixed(1)},${Y(s.temp).toFixed(1)} L${X(s.end).toFixed(1)},${Y(s.temp).toFixed(1)}`).join(" ");
-  const label = `Tonight's temperatures${run.plan_used ? " against the normal program" : ""}`;
+  const label = run.plan_used ? t("chart_label_vs") : t("chart_label");
   let svg = `<svg xmlns="${SVGNS}" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${esc(label)}">`;
   const gs = niceStep(y1 - y0);
   for (let v = Math.ceil(y0 / gs) * gs; v <= y1; v += gs) {
@@ -84,7 +84,7 @@ function chartSvg(run, { width = 360, height = 150, lang, now = true } = {}) {
   const nEnd = normal.length ? normal[normal.length - 1] : null, tEnd = tonight.length ? tonight[tonight.length - 1].end : null;
   if (run.plan_used && nEnd && tEnd && Math.abs(nEnd.end - tEnd) > 5 * 60e3) {
     svg += `<circle cx="${X(nEnd.end)}" cy="${Y(nEnd.temp)}" r="2.5" class="nend"/>`;
-    svg += `<text x="${X(nEnd.end)}" y="${Y(nEnd.temp) + 13}" class="ax" text-anchor="middle">normal off</text>`;
+    svg += `<text x="${X(nEnd.end)}" y="${Y(nEnd.temp) + 13}" class="ax" text-anchor="middle">${esc(t("normal_off"))}</text>`;
   }
   const tNow = Date.now();
   if (now && tNow > x0 && tNow < x1) svg += `<line x1="${X(tNow)}" x2="${X(tNow)}" y1="${pad.t - 6}" y2="${height - pad.b}" class="nowl"/>`;
@@ -96,6 +96,51 @@ const MDI_CLOSE = "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41
 const MDI_COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
 const icon = (d, size = 24) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
 
+// ---------- words ----------
+// Every word the card and the pop-ups show. To add a language, copy the "en" block under its language code (as
+// Home Assistant names it: "de", "nl", "fr", "es", "pt-BR", ...) and translate the values; {x} are filled in.
+// A missing word falls back to English. (The plan's own lines and labels come from the integration, in English;
+// the AI note is written in Home Assistant's language.)
+const STRINGS = {
+  en: {
+    chart_label: "Tonight's temperatures", chart_label_vs: "Tonight's temperatures against the normal program",
+    normal_off: "normal off", writing: "Writing tonight's summary…",
+    normal_tonight: "Your normal program tonight: nothing in your recent Oura data calls for a change.",
+    normal_no_plan: "Your normal program (no fresh Oura plan).",
+    cfg_entity: "Night program", cfg_name: "Name", cfg_controls: "Show the bed's controls",
+    cfg_missing: "Pick a Sleep Climate night program switch (entity)",
+    settings: "Settings", close: "Close", cooler: "Cooler", warmer: "Warmer", less_fan: "Less fan", more_fan: "More fan",
+    loading: "Loading…", tonight: "Tonight", if_started_now: "If started now", normal: "Normal", steps: "Steps",
+    tonights_steps: "Tonight's steps", start: "Start tonight's program", end: "End tonight's program",
+    status_running: "{step} · {temp} · until {time}", status_starting: "Starting · until {time}",
+    status_preview: "{summary} · would run until {time}",
+    heating: "Heating", cooling: "Cooling", heat_cool_state: "Heating and cooling", auto_state: "Auto", drying: "Drying",
+    fan_only_state: "Fan only", off_state: "Off", now: "now {temp}", unreachable: "The bed can't be reached right now",
+    temperature: "Temperature", step_until: "{step} until {time}", plan_temp: "Plan {temp}", fan: "Fan",
+    fan_plan: "Fan · plan {fan}%", mode_heat: "Heat", mode_cool: "Cool", mode_heat_cool: "Heat/Cool", mode_auto: "Auto",
+    mode_dry: "Dry", mode_fan_only: "Fan", no_program: "No program running: these work like a normal remote.",
+    starting: "Starting the program…",
+    hold_next: "Changes hold for this step. At {time} the program takes over again: {step}, {temp}{fan}.",
+    hold_fan: ", fan {fan}%", hold_end: "Changes hold until the program ends at {time}.",
+    back_to_plan: "Back to plan", turn_off: "Turn off", more: "More",
+    confirm_off: "Turn the bed off? That ends tonight's program.",
+    confirm_end: "End tonight's program and turn the bed off?",
+    started: "{name}: night program started", until: "Until {time}", ok: "OK", bed_controls: "Bed controls",
+    phase_warmup: "Warm-up", phase_ease: "Ease down", phase_early: "Deep-sleep hours", phase_late: "Late night",
+    phase_prewake: "Before waking", phase_wake: "Wake",
+    card_description: "Tonight's night program against your normal one, with the reasons, and the bed's controls.",
+  },
+};
+let LANG = "en";
+const setLang = (h) => { LANG = (h && (h.locale?.language || h.language)) || navigator.language || "en"; };
+function t(key, vars = {}) {
+  const pick = (l) => STRINGS[l] && STRINGS[l][key];
+  const text = pick(LANG) ?? pick(String(LANG).split("-")[0]) ?? STRINGS.en[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ""));
+}
+// A step's name in the viewer's language (the integration sends English labels).
+const phaseName = (s) => (STRINGS[LANG]?.[`phase_${s.key}`] || STRINGS[String(LANG).split("-")[0]]?.[`phase_${s.key}`] || s.label);
+
 const NOTE_WAIT = 40e3;  // the AI note is waited for this long after a start
 
 // What changes tonight, and why: the AI's note if there is one, else the plan's own lines; the studies underneath.
@@ -105,10 +150,10 @@ function wordsHtml(run, { notePending } = {}) {
   const refs = changes.flatMap((c) => c.refs || []).filter((r) => r && PUBMED.test(r.u) && !seen.has(r.u) && seen.add(r.u));
   const foot = refs.length ? `<p class="refs">${refs.map((r) => `<a href="${r.u}" target="_blank" rel="noopener">${esc(r.t)}</a>`).join("; ")}</p>` : "";
   if (run.note) return `<p class="ai">${esc(run.note)}</p>` + (changes.length ? foot : "");
-  if (notePending) return `<p class="ai wait">Writing tonight's summary…</p>`;
+  if (notePending) return `<p class="ai wait">${esc(t("writing"))}</p>`;
   return changes.length
     ? `<ul class="ch">${changes.map((c) => `<li>${esc(c.short || c.why)}</li>`).join("")}</ul>` + foot
-    : `<p class="muted">${run.plan_used ? "Your normal program tonight: nothing in your recent Oura data calls for a change." : "Your normal program (no fresh Oura plan)."}</p>`;
+    : `<p class="muted">${esc(run.plan_used ? t("normal_tonight") : t("normal_no_plan"))}</p>`;
 }
 
 // Tonight's steps: label, start, temperature and fan, with the difference from normal.
@@ -118,7 +163,7 @@ function stepsHtml(run, unit, lang, current = -1) {
   return (run.schedule || []).map((s, i) => {
     const nt = num(s.normal_temp), dt = nt !== null && nt !== Number(s.temp) ? Number(s.temp) - nt : 0;
     const nf = num(s.normal_fan), df = nf !== null && s.fan !== null && nf !== Number(s.fan) ? Number(s.fan) - nf : 0;
-    return `<tr><td class="${current === i ? "on" : ""}">${esc(s.label)}</td><td>${esc(time(s.start))}</td>
+    return `<tr><td class="${current === i ? "on" : ""}">${esc(phaseName(s))}</td><td>${esc(time(s.start))}</td>
       <td class="r">${fmtTemp(Number(s.temp), unitStep)}${dt ? `<span class="dlt">${dt > 0 ? "+" : ""}${Math.round(dt * 10) / 10}</span>` : ""}</td>
       <td class="r">${s.fan === null || s.fan === undefined ? "" : `${s.fan}%${df ? `<span class="dlt">${df > 0 ? "+" : ""}${df}</span>` : ""}`}</td></tr>`;
   }).join("");
@@ -232,7 +277,7 @@ class SleepClimateCard extends HTMLElement {
         { name: "name", selector: { text: {} } },
         { name: "controls", selector: { boolean: {} } },
       ],
-      computeLabel: (s) => ({ entity: "Night program", name: "Name", controls: "Show the bed's controls" })[s.name],
+      computeLabel: (s) => ({ entity: t("cfg_entity"), name: t("cfg_name"), controls: t("cfg_controls") })[s.name],
     };
   }
 
@@ -242,7 +287,7 @@ class SleepClimateCard extends HTMLElement {
   }
 
   setConfig(config) {
-    if (!config || !config.entity) throw new Error("Pick a Sleep Climate night program switch (entity)");
+    if (!config || !config.entity) throw new Error(t("cfg_missing"));
     const changed = !this._config || this._config.entity !== config.entity;
     this._config = { controls: true, chart: true, ...config };
     if (changed) { this._data = null; this._key = null; }
@@ -254,6 +299,7 @@ class SleepClimateCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    setLang(hass);
     if (!this._built) this._build();
     this._maybeFetch();
     this._draw();
@@ -301,28 +347,28 @@ class SleepClimateCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}${sheet}</style>
       <${tag} class="hc">
         <div class="top"><div class="t"><h2 class="name"></h2><div class="sub status"></div></div>
-          <button class="gear" title="Settings" aria-label="Settings" hidden>${icon(MDI_COG, 22)}</button></div>
+          <button class="gear" title="${t("settings")}" aria-label="${t("settings")}" hidden>${icon(MDI_COG, 22)}</button></div>
         <button class="go"></button>
         <div class="chartpart" ${c.chart === false ? "hidden" : ""}>
-        <div class="key"><span><i class="k1"></i><span class="k1t">Tonight</span></span><span class="kn"><i class="k2"></i>Normal</span>
-          <span class="kw"><i class="k3"></i>Warmer</span><span class="kc"><i class="k4"></i>Cooler</span></div>
+        <div class="key"><span><i class="k1"></i><span class="k1t">${t("tonight")}</span></span><span class="kn"><i class="k2"></i>${t("normal")}</span>
+          <span class="kw"><i class="k3"></i>${t("warmer")}</span><span class="kc"><i class="k4"></i>${t("cooler")}</span></div>
         <div class="chart"></div>
         <div class="words"></div>
-        <details class="steps"><summary>Steps</summary><table></table></details>
+        <details class="steps"><summary>${t("steps")}</summary><table></table></details>
         </div>
         <div class="ctl-wrap" ${c.controls === false ? "hidden" : ""}>
           <div class="state"></div>
-          <div class="ctl temp"><button class="pm" data-k="temp" data-d="-1" aria-label="Cooler">−</button>
+          <div class="ctl temp"><button class="pm" data-k="temp" data-d="-1" aria-label="${t("cooler")}">−</button>
             <div class="mid"><div class="big tv"></div><div class="lbl tl"></div></div>
-            <button class="pm" data-k="temp" data-d="1" aria-label="Warmer">+</button></div>
-          <div class="ctl fanp"><button class="pm sm" data-k="fan" data-d="-1" aria-label="Less fan">−</button>
+            <button class="pm" data-k="temp" data-d="1" aria-label="${t("warmer")}">+</button></div>
+          <div class="ctl fanp"><button class="pm sm" data-k="fan" data-d="-1" aria-label="${t("less_fan")}">−</button>
             <div class="mid"><div class="med fv"></div><div class="lbl fl"></div></div>
-            <button class="pm sm" data-k="fan" data-d="1" aria-label="More fan">+</button></div>
+            <button class="pm sm" data-k="fan" data-d="1" aria-label="${t("more_fan")}">+</button></div>
           <div class="chips fan"></div>
           <div class="chips modes"></div>
           <p class="note"></p>
-          <div class="row"><button class="plan" hidden>Back to plan</button></div>
-          <div class="row"><button class="off">Turn off</button><button class="more">More</button></div>
+          <div class="row"><button class="plan" hidden>${t("back_to_plan")}</button></div>
+          <div class="row"><button class="off">${t("turn_off")}</button><button class="more">${t("more")}</button></div>
         </div>
       </${tag}>`;
     const $ = (q) => this.shadowRoot.querySelector(q);
@@ -352,7 +398,7 @@ class SleepClimateCard extends HTMLElement {
     const d = this._data, h = this._hass;
     $(".name").textContent = this._config.name || (d ? d.title : "Sleep Climate");
     if (!d) {
-      $(".status").innerHTML = this._error ? `<span class="err">${esc(this._error)}</span>` : "Loading…";
+      $(".status").innerHTML = this._error ? `<span class="err">${esc(this._error)}</span>` : esc(t("loading"));
       return;
     }
     $(".gear").hidden = !(h && h.user && h.user.is_admin);
@@ -361,7 +407,7 @@ class SleepClimateCard extends HTMLElement {
     const shaded = steps(run.schedule).map((s) => [num(s.normal_temp), s.temp]).filter(([n, t]) => n !== null && n !== t);
     $(".kw").hidden = !shaded.some(([n, t]) => t > n);
     $(".kc").hidden = !shaded.some(([n, t]) => t < n);
-    $(".k1t").textContent = d.running ? "Tonight" : "If started now";
+    $(".k1t").textContent = d.running ? t("tonight") : t("if_started_now");
     this._drawChart();
     $(".words").innerHTML = wordsHtml(run, { notePending: notePending(d) });
     // While the AI note is on its way, look again shortly (its arrival also updates the phase sensor).
@@ -422,35 +468,35 @@ class SleepClimateCard extends HTMLElement {
     const sw = h.states[this._config.entity];
     const running = sw ? sw.state === "on" : !!(d && d.running);
     const go = $(".go");
-    go.textContent = running ? "End tonight's program" : "Start tonight's program";
+    go.textContent = running ? t("end") : t("start");
     go.classList.toggle("stop", running);
     go.disabled = this._busy || !sw || sw.state === "unavailable";
     if (!d) return;
     const run = d.run, cur = this._current();
     if (running && cur) {
-      $(".status").textContent = `${cur.step.label} · ${fmtTemp(Number(cur.step.temp), d.unit === "°C" ? 0.5 : 1)} · until ${this._time(run.end)}`;
+      $(".status").textContent = t("status_running", { step: phaseName(cur.step), temp: fmtTemp(Number(cur.step.temp), d.unit === "°C" ? 0.5 : 1), time: this._time(run.end) });
     } else if (running) {
-      $(".status").textContent = `Starting · until ${this._time(run.end)}`;
+      $(".status").textContent = t("status_starting", { time: this._time(run.end) });
     } else {
-      $(".status").textContent = `${run.summary.replace(/ · until .*$/, "")} · would run until ${this._time(run.end)}`;
+      $(".status").textContent = t("status_preview", { summary: run.summary.replace(/ · until .*$/, ""), time: this._time(run.end) });
     }
     if (this._config.controls === false) return;
 
     if (Date.now() - this._sentAt > HOLD_LOCAL && !Object.values(this._timers).some(Boolean)) this._local = {};
     const v = this._v = this._view();
-    const names = { heat: "Heating", cool: "Cooling", heat_cool: "Heating and cooling", auto: "Auto", dry: "Drying", fan_only: "Fan only", off: "Off" };
+    const names = { heat: t("heating"), cool: t("cooling"), heat_cool: t("heat_cool_state"), auto: t("auto_state"), dry: t("drying"), fan_only: t("fan_only_state"), off: t("off_state") };
     const cur_t = num(v.a.current_temperature);
-    $(".state").textContent = !v.ok ? "The bed can't be reached right now"
-      : `${v.preset || names[v.c.state] || v.c.state}${v.on && cur_t !== null ? ` · now ${fmtTemp(cur_t, v.step)}` : ""}`;
+    $(".state").textContent = !v.ok ? t("unreachable")
+      : `${v.preset || names[v.c.state] || v.c.state}${v.on && cur_t !== null ? ` · ${t("now", { temp: fmtTemp(cur_t, v.step) })}` : ""}`;
     // Temperature.
     $(".tv").textContent = v.on ? fmtTemp(v.temp, v.step) : "—";
     $(".tv").className = `big tv ${v.tempTone}`;
-    $(".tl").textContent = v.plan ? `${v.plan.label} until ${this._time(v.plan.end)}\nPlan ${fmtTemp(v.pT, v.step)}` : "Temperature";
+    $(".tl").textContent = v.plan ? `${t("step_until", { step: phaseName(v.plan), time: this._time(v.plan.end) })}\n${t("plan_temp", { temp: fmtTemp(v.pT, v.step) })}` : t("temperature");
     // Fan: − / + over percentage speeds, or the bed's own fan modes as chips.
     $(".fanp").hidden = !v.fans.length;
     $(".fv").textContent = v.on && v.fan !== null ? `${v.fan}%` : "—";
     $(".fv").className = `med fv ${v.fanTone}`;
-    $(".fl").textContent = v.plan && v.pF !== null ? `Fan · plan ${v.pF}%` : "Fan";
+    $(".fl").textContent = v.plan && v.pF !== null ? t("fan_plan", { fan: v.pF }) : t("fan");
     const named = !v.fans.length ? (v.a.fan_modes || []) : [];
     const fanBox = $(".chips.fan");
     fanBox.hidden = !named.length;
@@ -475,7 +521,7 @@ class SleepClimateCard extends HTMLElement {
     modeBox.hidden = modes.length < 1;
     if (modeBox.dataset.k !== mk) {
       modeBox.dataset.k = mk;
-      const label = { heat: "Heat", cool: "Cool", heat_cool: "Heat/Cool", auto: "Auto", dry: "Dry", fan_only: "Fan" };
+      const label = { heat: t("mode_heat"), cool: t("mode_cool"), heat_cool: t("mode_heat_cool"), auto: t("mode_auto"), dry: t("mode_dry"), fan_only: t("mode_fan_only") };
       modeBox.innerHTML = modes.map(([t, m]) => `<button data-t="${t}" data-m="${esc(m)}" class="m-${esc(m)}">${esc(t === "m" ? label[m] || m : m)}</button>`).join("");
       modeBox.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
         if (b.classList.contains("on")) return;
@@ -492,10 +538,11 @@ class SleepClimateCard extends HTMLElement {
     $(".plan").hidden = !(running && changed);
     $(".off").disabled = !v.on && !running;
     const nx = v.cur && v.cur.next;
-    $(".note").textContent = !running ? "No program running: these work like a normal remote."
-      : !v.cur ? "Starting the program…"
-      : nx ? `Changes hold for this step. At ${this._time(nx.start)} the program takes over again: ${nx.label}, ${fmtTemp(Number(nx.temp), v.step)}${nx.fan !== null && nx.fan !== undefined && v.fans.length ? `, fan ${nx.fan}%` : ""}.`
-      : `Changes hold until the program ends at ${this._time(v.cur.step.end)}.`;
+    $(".note").textContent = !running ? t("no_program")
+      : !v.cur ? t("starting")
+      : nx ? t("hold_next", { time: this._time(nx.start), step: phaseName(nx), temp: fmtTemp(Number(nx.temp), v.step),
+                             fan: nx.fan !== null && nx.fan !== undefined && v.fans.length ? t("hold_fan", { fan: nx.fan }) : "" })
+      : t("hold_end", { time: this._time(v.cur.step.end) });
   }
 
   // ---------- actions ----------
@@ -543,7 +590,7 @@ class SleepClimateCard extends HTMLElement {
   _off() {
     const sw = this._hass.states[this._config.entity];
     if (sw && sw.state === "on") {
-      if (!confirm("Turn the bed off? That ends tonight's program.")) return;
+      if (!confirm(t("confirm_off"))) return;
       this._hass.callService("switch", "turn_off", { entity_id: this._config.entity });
     } else {
       this._adjust({ hvac_mode: "off" });
@@ -554,7 +601,7 @@ class SleepClimateCard extends HTMLElement {
     const sw = this._hass.states[this._config.entity];
     if (!sw) return;
     const on = sw.state === "on";
-    if (on && !confirm("End tonight's program and turn the bed off?")) return;
+    if (on && !confirm(t("confirm_end"))) return;
     this._busy = true;
     this._draw();
     try {
@@ -600,17 +647,18 @@ function openPopup(h, d) {
   const host = document.createElement("div");
   host.className = "sleep-climate-pop";
   const root = host.attachShadow({ mode: "open" });
+  setLang(h);
   const lang = h.locale?.language || navigator.language;
   const until = new Date(d.run.end).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
   root.innerHTML = `<style>${POPUP_STYLE}</style>
-    <div class="back"><div class="pop" role="dialog" aria-label="${esc(d.title)}: night program started">
-      <h2>${esc(d.title)}: night program started</h2>
-      <div class="sub">Until ${esc(until)}</div>
-      <div class="key"><span><i class="k1"></i>Tonight</span>${d.run.plan_used ? `<span><i class="k2"></i>Normal</span>` : ""}</div>
+    <div class="back"><div class="pop" role="dialog" aria-label="${esc(t("started", { name: d.title }))}">
+      <h2>${esc(t("started", { name: d.title }))}</h2>
+      <div class="sub">${esc(t("until", { time: until }))}</div>
+      <div class="key"><span><i class="k1"></i>${t("tonight")}</span>${d.run.plan_used ? `<span><i class="k2"></i>${t("normal")}</span>` : ""}</div>
       ${chartSvg(d.run, { height: 130, lang, now: true })}
       <div class="words">${wordsHtml(d.run, { notePending: notePending(d) })}</div>
-      <details class="steps"><summary>Tonight's steps</summary><table>${stepsHtml(d.run, d.unit, lang)}</table></details>
-      <button class="ok">OK</button>
+      <details class="steps"><summary>${t("tonights_steps")}</summary><table>${stepsHtml(d.run, d.unit, lang)}</table></details>
+      <button class="ok">${t("ok")}</button>
     </div></div>`;
   const close = () => { clearInterval(poll); host.remove(); };
   root.querySelector(".ok").addEventListener("click", close);
@@ -639,8 +687,10 @@ async function checkPopups() {
     try {
       const d = await h.callWS({ type: "sleep_climate/card", entity_id: id });
       if (!d.running || !d.popup) { markShown(key); continue; }
-      // Started by someone else: their pop-up, not this one.
+      // Started by someone else: their pop-up, not this one. Started by an automation or a voice assistant: the
+      // people picked in the settings (everyone, if nobody is picked).
       if (d.run.started_by && d.run.started_by !== h.user.id) { markShown(key); continue; }
+      if (!d.run.started_by && (d.popup_users || []).length && !d.popup_users.includes(h.user.id)) { markShown(key); continue; }
       markShown(key);
       openPopup(h, d);
     } catch (err) {
@@ -661,6 +711,7 @@ if (!window.__sleepClimatePopups) {
 function openControls(entityId) {
   const h = hassNow();
   if (!h || !h.states[entityId]) return;
+  setLang(h);
   document.querySelectorAll(".sleep-climate-pop").forEach((n) => n.remove());
   const host = document.createElement("div");
   host.className = "sleep-climate-pop";
@@ -678,10 +729,10 @@ function openControls(entityId) {
       .btns button:active { background: color-mix(in srgb, var(--primary-text-color, #111) 9%, transparent); }
       .grab { position: absolute; left: 50%; top: 12px; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px;
               background: var(--divider-color, #8884); }
-    </style><div class="back"><div class="pop" role="dialog" aria-label="Bed controls">
+    </style><div class="back"><div class="pop" role="dialog" aria-label="${t("bed_controls")}">
       <div class="grab"></div>
-      <div class="btns"><button class="cog" aria-label="Settings" hidden>${icon(MDI_COG)}</button>
-        <button class="x" aria-label="Close">${icon(MDI_CLOSE)}</button></div></div></div>`;
+      <div class="btns"><button class="cog" aria-label="${t("settings")}" hidden>${icon(MDI_COG)}</button>
+        <button class="x" aria-label="${t("close")}">${icon(MDI_CLOSE)}</button></div></div></div>`;
   const card = document.createElement("sleep-climate-card");
   card.setConfig({ entity: entityId, chart: false, controls: true, embedded: true });
   root.querySelector(".pop").appendChild(card);
@@ -774,7 +825,7 @@ if (!customElements.get("sleep-climate-card")) {
   window.customCards.push({
     type: "sleep-climate-card",
     name: "Sleep Climate",
-    description: "Tonight's night program against your normal one, with the reasons, and the bed's controls.",
+    description: t("card_description"),
     preview: false,
     documentationURL: "https://github.com/papptronix/ha-sleep-climate",
   });
