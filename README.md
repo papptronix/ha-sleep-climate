@@ -1,3 +1,5 @@
+<img src="custom_components/sleep_climate/brand/icon@2x.png" alt="" width="96" align="right">
+
 # Sleep Climate
 
 A Home Assistant integration that runs your bed heater or cooler through a night program and adjusts it every night

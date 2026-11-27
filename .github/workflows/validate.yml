@@ -20,7 +20,6 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          ignore: brands  # until the icon is in home-assistant/brands
 
   tests:
     runs-on: ubuntu-latest
