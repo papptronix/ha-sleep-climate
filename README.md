@@ -32,8 +32,9 @@ New adapters are small: see [Adding a device](#adding-a-device).
 
 ## Install
 
-1. In HACS, add this repository as a custom repository (category **Integration**) and install **Sleep Climate**.
-   Then restart Home Assistant.
+1. In HACS, search for **Sleep Climate** and install it, then restart Home Assistant.
+   If it doesn't show up in the search yet, add `https://github.com/papptronix/ha-sleep-climate` as a custom
+   repository (HACS menu → **Custom repositories**, type **Integration**) and install it from there.
 2. Create an Oura application at [developer.ouraring.com](https://developer.ouraring.com/applications). Set its
    redirect URI to `https://my.home-assistant.io/redirect/oauth`. An app you already made for another Oura
    integration works too.
