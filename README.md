@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/papptronix/ha-sleep-climate?color=c8922a&label=release)](https://github.com/papptronix/ha-sleep-climate/releases/latest)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.1%2B-41BDF5?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
-[![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5?logo=homeassistantcommunitystore&logoColor=white)](https://hacs.xyz/)
+[![HACS](https://img.shields.io/badge/HACS-Default-41BDF5?logo=homeassistantcommunitystore&logoColor=white)](https://hacs.xyz/)
 [![License: MIT](https://img.shields.io/github/license/papptronix/ha-sleep-climate?color=c8922a)](LICENSE)
 
 [![hassfest](https://github.com/papptronix/ha-sleep-climate/actions/workflows/hassfest.yml/badge.svg)](https://github.com/papptronix/ha-sleep-climate/actions/workflows/hassfest.yml)
