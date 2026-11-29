@@ -91,3 +91,20 @@ def test_learn_suggestions():
     assert learn.observe([], "11-24", "wake", 100, 104) == []  # warm-up and wake don't count
     two = learn.observe(learn.observe([], "a", "early", 80, 82), "b", "early", 80, 81)
     assert learn.suggestions(two, normal, "°F") == []  # not enough nights yet
+
+
+@pytest.mark.parametrize("name", ["warm_air", "cool_pad"])
+def test_every_start_begins_with_the_warm_up(name):
+    """Whenever the program is started (every 5 minutes of a week), it begins with its first step, whole, and keeps
+    the steps in order: a start is someone getting into bed, never a jump into the cold middle of the night or straight
+    to the wake-up (owner 2026-11-29: a 7:50 AM start ran only the wake-up step)."""
+    steps = program.preset(name, "°F")
+    keys = [s["key"] for s in steps]
+    t = at(2026, 11, 16, 0, 0)  # a Monday
+    while t < at(2026, 11, 23, 0, 0):
+        end, _ = program.resolve_end(MORNINGS, t, 480)
+        sched = program.schedule(steps, t, end)
+        assert sched[0]["key"] == keys[0] and sched[0]["minutes"] == steps[0]["minutes"], t
+        assert [s["key"] for s in sched] == [k for k in keys if k in {s["key"] for s in sched}], t
+        assert sched[-1]["key"] == keys[-1], t
+        t += dt.timedelta(minutes=5)
