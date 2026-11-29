@@ -29,7 +29,8 @@ async def setup_credentials(hass: HomeAssistant) -> None:
 def no_pubmed(request):
     """The study library isn't refreshed from PubMed in tests (test_studies.py mocks PubMed itself)."""
     if "pubmed" in request.keywords:
-        yield
+        with patch("custom_components.sleep_climate.studies.PAUSE_S", 0):
+            yield
         return
     with patch("custom_components.sleep_climate.studies.StudyLibrary.async_refresh", AsyncMock()):
         yield

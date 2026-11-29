@@ -141,29 +141,41 @@ def test_parse_gists() -> None:
 @pytest.mark.pubmed
 async def test_refresh_from_pubmed(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     for topic in studies.TOPICS:
-        ids = {"early": ["1001", "1002"], "air": ["1003"], "wake": ["1004"], "ease": ["1005"]}.get(topic, [])
+        ids = {"early": ["1001", "1002"], "air": ["1003"], "wake": ["1004"]}.get(topic, [])
+        recent = {"ease": ["1005"], "early": ["1001"]}.get(topic, [])  # new research joins from the 2-year search
         aioclient_mock.get(studies.EUTILS + "esearch.fcgi", params=studies.search_params(topic),
                            json={"esearchresult": {"idlist": ids}})
+        aioclient_mock.get(studies.EUTILS + "esearch.fcgi", params=studies.search_params(topic, recent=True),
+                           json={"esearchresult": {"idlist": recent}})
     aioclient_mock.get(studies.EUTILS + "efetch.fcgi", params=studies.fetch_params(["1001", "1002", "1003", "1004", "1005"]),
                        text=xml(COOL, RATS, APNEA, INERTIA, ONSET))
-    aioclient_mock.get(studies.EUTILS + "efetch.fcgi", params=studies.fetch_params(["1001", "1004", "1005"]),
-                       text=xml(COOL, INERTIA, ONSET))
     ai = async_mock_service(hass, "ai_task", "generate_data", supports_response=SupportsResponse.ONLY, response={
-        "data": "1001: Cooling the bed raised slow-wave sleep and calmed the heart.\n1004: -\n1005: Warm skin before bed "
-                "shortened the time to fall asleep."})
+        "data": "1001: Cooling the bed raised slow-wave sleep and calmed the heart.\n1004: -"})
     lib = StudyLibrary(hass)
     await lib.async_load()
     assert lib.due(dt.datetime.now(dt.UTC))
     await lib.async_refresh("ai_task.writer")
+    # 2 searches per topic + one fetch: the summaries use the abstracts just fetched.
+    assert aioclient_mock.call_count == 2 * len(studies.TOPICS) + 1
     assert set(lib.data["papers"]) == {"1001", "1005"}  # 1004 judged off topic by the AI
+    assert lib.data["papers"]["1005"]["topics"] == {"ease": 0}
     assert "1002" in lib.data["rejected"] and "1004" in lib.data["rejected"]
     assert lib.data["papers"]["1001"]["gist"].startswith("Cooling the bed") and not lib.due(dt.datetime.now(dt.UTC))
     assert len(ai) == 1 and "PubMed id 1001" in ai[0].data["instructions"]
-    calls = aioclient_mock.call_count
-    await lib.async_refresh("ai_task.writer")  # nothing due, nothing missing: no requests
-    assert aioclient_mock.call_count == calls
+    assert lib.data["papers"]["1005"].get("gist_tries") == 1  # left out of the answer: tried again later
     found, _ = lib.pick("entry", [EARLY], dt.date.today())
     assert any(s["id"] == "1001" and s["finding"].startswith("Cooling the bed") for s in found)
+
+    # Later refreshes (not due for PubMed): 1005's abstract is fetched again, at most GIST_TRIES times in all.
+    aioclient_mock.get(studies.EUTILS + "efetch.fcgi", params=studies.fetch_params(["1005"]), text=xml(ONSET))
+    calls = aioclient_mock.call_count
+    for _ in range(5):
+        await lib.async_refresh("ai_task.writer")
+    assert lib.data["papers"]["1005"]["gist_tries"] == 3 and not lib.needs_gists()
+    assert aioclient_mock.call_count == calls + 2 and len(ai) == 3
+    found, _ = lib.pick("entry", [{"why": "Slow to fall asleep lately: 15 min more of the ease-down.", "topics": ["ease"]}],
+                        dt.date.today())
+    assert any(s["id"] == "1005" and s["finding"].startswith("Skin warming") for s in found)  # the abstract's own words
 
 
 @pytest.mark.pubmed

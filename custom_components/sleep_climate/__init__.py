@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import datetime as dt
 import hashlib
 import logging
+import random
 from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
@@ -31,7 +32,9 @@ CARD = Path(__file__).parent / "frontend" / "sleep-climate-card.js"
 CARD_URL = f"/{DOMAIN}/sleep-climate-card.js"
 
 
-STUDIES_FIRST_S = 120  # after startup, then every 12 h: the study library is refreshed when due (weekly)
+# A few minutes after startup (a random delay, so installs restarted together don't all ask PubMed at once), then
+# every 12 h: the study library is refreshed when due (weekly).
+STUDIES_FIRST_S = (120, 1200)
 STUDIES_EVERY = dt.timedelta(hours=12)
 
 
@@ -89,7 +92,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SleepClimateConfigEntry)
         if studies.due(dt_util.utcnow()) or (ai and studies.needs_gists()):
             entry.async_create_background_task(hass, studies.async_refresh(ai), f"{DOMAIN} studies")
 
-    entry.async_on_unload(async_call_later(hass, STUDIES_FIRST_S, refresh_studies))
+    entry.async_on_unload(async_call_later(hass, random.uniform(*STUDIES_FIRST_S), refresh_studies))
     entry.async_on_unload(async_track_time_interval(hass, refresh_studies, STUDIES_EVERY))
     return True
 

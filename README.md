@@ -195,12 +195,15 @@ These are the studies the rules were built on. Each night's note draws on a wide
 
 ### Tonight's studies
 
-Once a week, Sleep Climate searches PubMed for studies on sleep and the bed's climate, one search per topic above
-(falling asleep, deep sleep, the late night, skin temperature, heart rate, the bedroom, airflow, waking up). Papers
-about animals, sleep apnea and the like are set aside, and only papers it hasn't seen before are fetched (the first
-time ~230, about 4 MB; after that a handful a week). With an AI task picked, each new paper's abstract is boiled
-down once to one sentence on what it found (eight papers per request, so the first fill is about 25-30 requests, then
-one or two a week); without one, the abstract's own conclusion is used. The library (~100 KB) is kept in
+Once a week, Sleep Climate searches PubMed for studies on sleep and the bed's climate, two searches per topic above
+(falling asleep, deep sleep, the late night, skin temperature, heart rate, the bedroom, airflow, waking up): the most
+relevant studies, and the most relevant of the last two years, so new research joins. Papers about animals, sleep
+apnea and the like are set aside, and only papers it hasn't seen before are fetched: the first time about 250 (24
+requests, about 4 MB), after that about 23 small requests and 0.3 MB a week, spaced well within NCBI's limit of three
+requests a second. With an AI task picked, each new paper's abstract is boiled
+down once to one sentence on what it found (eight papers per request, so the first fill is about 30 requests, then
+one or two a week; a paper it can't sum up is retried at most three times); without one, the abstract's own
+conclusion is used. The library (~100 KB) is kept in
 `.storage/sleep_climate.studies`.
 
 Each night, for each change, it picks the two studies whose findings best fit that change's reasons (stronger

@@ -2,7 +2,8 @@
 that fit tonight.
 
 Pure Python (no Home Assistant imports). The library is filled once a week (studies.py on the Home Assistant side
-does the requests): one PubMed search per topic below, then one fetch of the papers' abstracts. Each paper keeps its
+does the requests): two PubMed searches per topic below (most relevant ever, most relevant of the last two years),
+then one fetch of the abstracts of papers not seen before. Each paper keeps its
 first author and year, its type (review, trial, ...), title, and its conclusion (the abstract's own words, shortened).
 Each night `pick` chooses up to two papers per change tonight (six in all) from that change's topics: most relevant to
 its reasons first, stronger evidence and newer papers ahead, papers cited in the last weeks held back. The AI that
@@ -21,6 +22,8 @@ from xml.etree import ElementTree
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
 TOOL = "ha-sleep-climate"
 PER_TOPIC = 30  # papers kept per topic, by PubMed's relevance ranking
+PER_TOPIC_RECENT = 10  # and the most relevant of the last RECENT_DAYS (new research joins the library)
+RECENT_DAYS = 730
 REFRESH_DAYS = 7
 CITED_DAYS = 30  # a paper cited within this many days ranks lower (rest of the library gets its turn)
 PER_CHANGE = 2
@@ -134,9 +137,13 @@ usually lately min""".split())
 
 
 # ---------- PubMed ----------
-def search_params(topic: str) -> dict[str, str]:
-    return {"db": "pubmed", "term": TOPICS[topic], "retmax": str(PER_TOPIC), "sort": "relevance", "retmode": "json",
-            "tool": TOOL}
+def search_params(topic: str, recent: bool = False) -> dict[str, str]:
+    """A topic's search: its most relevant papers of all time, or (recent) of the last two years."""
+    params = {"db": "pubmed", "term": TOPICS[topic], "retmax": str(PER_TOPIC), "sort": "relevance", "retmode": "json",
+              "tool": TOOL}
+    if recent:
+        params.update(retmax=str(PER_TOPIC_RECENT), datetype="pdat", reldate=str(RECENT_DAYS))
+    return params
 
 
 def fetch_params(ids: list[str]) -> dict[str, str]:
