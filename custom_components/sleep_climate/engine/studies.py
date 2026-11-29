@@ -43,12 +43,9 @@ _FILTERS = (' AND hasabstract AND english[la] NOT (animals[mh] NOT humans[mh]) '
             'NOT (apnea[tiab] OR apnoea[tiab] OR "common cold"[ti] OR infant*[ti] OR neonat*[ti])')
 _SINGLE = {
     "general": "",
-    "ease": '("sleep onset"[tiab] OR "sleep latency"[tiab] OR "falling asleep"[tiab])',
     "early": '("slow wave sleep"[tiab] OR "slow-wave sleep"[tiab] OR "deep sleep"[tiab] OR "stage N3"[tiab])',
     "late": '("REM sleep"[tiab] OR "rapid eye movement"[tiab] OR "wake after sleep onset"[tiab] OR awakening*[tiab])',
     "warm_skin": '("skin temperature"[tiab] OR "body temperature"[tiab]) AND (heat*[tiab] OR cooling[tiab] OR hot[tiab])',
-    "cool_skin": ('(cold[tiab] OR "foot warming"[tiab] OR "bed warming"[tiab] OR heated[tiab] '
-                  'OR "electric blanket"[tiab] OR socks[tiab])'),
     "strain": '("heart rate variability"[tiab] OR "heart rate"[tiab] OR autonomic[tiab])',
     "room": '(bedroom*[tiab] OR "room temperature"[tiab] OR "ambient temperature"[tiab] OR indoor[tiab])',
     "air": ('(airflow[tiab] OR fan[tiab] OR fans[tiab] OR "air velocity"[tiab] OR "cooling mattress"[tiab] '
@@ -64,11 +61,9 @@ TOPICS["wake"] = ('"sleep inertia"[tiab] AND ("sleep stage"[tiab] OR "slow wave"
 # What a topic is about, in words: for the night's matching (added to the change's own reasons).
 TOPIC_WORDS = {
     "general": "bed thermal environment sleep quality warm cool",
-    "ease": "sleep onset latency falling asleep skin warming distal vasodilation",
     "early": "deep slow wave sleep cool heat load core temperature",
     "late": "REM sleep awakenings wake late night thermoregulation cold",
     "warm_skin": "raised skin body temperature heat loss cooling",
-    "cool_skin": "cold low skin temperature warming heated bed",
     "strain": "heart rate variability autonomic heat",
     "room": "bedroom room ambient temperature",
     "air": "airflow fan air velocity cooling skin",
@@ -83,7 +78,7 @@ SEED: dict[str, dict[str, Any]] = {
                  "title": "Warm feet promote the rapid onset of sleep.",
                  "finding": "Of the body measures taken, how much the skin of the hands and feet warmed (distal "
                             "vasodilation) best predicted how fast people fell asleep.",
-                 "topics": {"ease": 10, "warm_skin": 20}},
+                 "topics": {"ease": 10}},
     "15677527": {"t": "Raymann et al. 2005", "year": 2005, "kind": "trial", "title": "Cutaneous warming promotes sleep onset.",
                  "finding": "Warming the skin of the trunk by under 1 °C, within the comfortable range, made people fall "
                             "asleep about a quarter faster.", "topics": {"ease": 10}},
@@ -91,7 +86,7 @@ SEED: dict[str, dict[str, Any]] = {
                  "title": "Skin deep: enhanced sleep depth by cutaneous temperature manipulation.",
                  "finding": "Raising skin temperature by 0.4 °C through the night, core unchanged, cut night-time "
                             "wakefulness and deepened sleep, most in older people, and nearly ended early-morning awakenings.",
-                 "topics": {"late": 10, "early": 15, "cool_skin": 10}},
+                 "topics": {"late": 10, "early": 15}},
     "31102877": {"t": "Haghayegh et al. 2019", "year": 2019, "kind": "meta-analysis",
                  "title": "Before-bedtime passive body heating by warm shower or bath to improve sleep: A systematic "
                           "review and meta-analysis.",

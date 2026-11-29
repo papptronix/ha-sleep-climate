@@ -175,17 +175,29 @@ start.
 
 | When your Oura data shows | Tonight | Based on |
 |---|---|---|
-| Slow to fall asleep lately | ease-down 15–30 min longer | Kräuchi 1999; Raymann 2008; Haghayegh 2019 |
-| Awake in the second half of the night, or up an hour early | late night +2–3 °F, less air | Haskell 1981; Okamoto-Mizuno 2012 |
-| Less deep sleep than usual | deep-sleep hours −2 °F, more air | Haskell 1981; Okamoto-Mizuno 2012; Tsuzuki 2008 |
+| Awake in the second half of last night, with your skin no warmer than usual (and the bedroom not warm) | late night +2–3 °F, less air | Raymann 2008; Haskell 1981 |
+| Less deep sleep than usual over the last 3 nights | deep-sleep hours −2 °F, more air | Haskell 1981; Okamoto-Mizuno 2012; Tsuzuki 2008 |
 | Skin temperature well above baseline | every night step −2–3 °F, more air | Tsuzuki 2008 |
-| Skin temperature well below baseline | night +1 °F, less air | Tsuzuki 2008 |
 | Low HRV balance or resting heart rate score | deep-sleep hours −1 °F | Okamoto-Mizuno 2012 |
-| When your deep sleep usually happens | deep-sleep hours end where 75% of your deep sleep is done (2–4 h) | Haskell 1981 |
+| When your deep sleep usually happens (if the deep-sleep hours are the cooler part of your program) | deep-sleep hours end where 75% of your deep sleep is done (2–4 h) | Haskell 1981 |
 | The bedroom is cool (under 64 °F) or warm (over 72 °F), with a room sensor | deep-sleep hours and late night 1–3 °F warmer or cooler | Okamoto-Mizuno 2012 |
 
+**How the rules were checked.** Each rule was replayed on about 1,400 past Oura nights of two sleepers, from before
+any adjustment ran, to see whether the night that triggers it predicts the night it acts on:
+- **Kept:** awake late (+13–17 min awake late the next night), little deep sleep (7–11 min less), and low HRV or resting
+  heart rate all carry over. Warm-skin nights were the most broken ones: more waking, less deep sleep.
+- **Late-night warming is conditional:** about a third of restless nights came with warm skin, and warming the bed
+  then would work against what those nights show. Late-night waking peaked in December and January.
+- **Left out:** being slow to fall asleep didn't carry over, so a longer ease-down would answer noise. The nights after
+  waking early for good weren't more broken, and early waking peaked in spring (light), not winter. Cool-skin nights
+  were the best ones, so there was nothing to warm.
+- **No stacking:** changes the same way on one step don't add up; the largest applies. One rough night, such as an
+  illness, often trips several rules at once (raised skin temperature, low HRV, little deep sleep), and on about 10% of
+  nights the old sum reached 4–6 °F. Now no night moves more than 3 °F from your normal program.
+
 **Limits on every plan:**
-- No night step moves more than 6 °F (3.5 °C) from your normal program, or past the device's limits or your own.
+- No night step moves more than 6 °F (3.5 °C) from your normal program, or past the device's limits or your own (with
+  the rules above, 3 °F in practice).
 - The fan stays within your night range.
 - The warm-up and wake steps never change.
 
@@ -196,12 +208,12 @@ These are the studies the rules were built on. Each night's note draws on a wide
 ### Tonight's studies
 
 Once a week, Sleep Climate searches PubMed for studies on sleep and the bed's climate, two searches per topic above
-(falling asleep, deep sleep, the late night, skin temperature, heart rate, the bedroom, airflow, waking up): the most
+(deep sleep, the late night, skin temperature, heart rate, the bedroom, airflow, waking up, and the bed's climate in general): the most
 relevant studies, and the most relevant of the last two years, so new research joins. Papers about animals, sleep
-apnea and the like are set aside, and only papers it hasn't seen before are fetched: the first time about 250 (24
-requests, about 4 MB), after that about 23 small requests and 0.3 MB a week, spaced well within NCBI's limit of three
+apnea and the like are set aside, and only papers it hasn't seen before are fetched: the first time about 210 (20
+requests, about 3.6 MB), after that about 19 small requests and 0.2 MB a week, spaced well within NCBI's limit of three
 requests a second. With an AI task picked, each new paper's abstract is boiled
-down once to one sentence on what it found (eight papers per request, so the first fill is about 30 requests, then
+down once to one sentence on what it found (eight papers per request, so the first fill is about 23 requests, then
 one or two a week; a paper it can't sum up is retried at most three times); without one, the abstract's own
 conclusion is used. The library (~100 KB) is kept in
 `.storage/sleep_climate.studies`.

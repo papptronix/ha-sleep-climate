@@ -4,22 +4,31 @@ Pure Python (no Home Assistant imports). Input: Oura API v2 `sleep` and `daily_r
 output: tonight's steps, the reasons for each change (with the studies behind them), and how the morning ends.
 
 Each night, against the sleeper's own baseline (median and robust spread of their last 60 nights), a few small,
-capped changes are made, each from a published finding about temperature and sleep:
+capped changes are made. Each rule was checked on 1,400 past Oura nights of two sleepers (replayed before any
+adjustment ran): it fires only on a problem that carries over to the next night, the night it acts on, and only in
+the direction their own nights and the published findings agree on:
 
-  ease    Slow to fall asleep lately: the ease-down runs 15-30 min longer. Warm skin starts sleep sooner
-          (Kräuchi 1999; Raymann 2008; Haghayegh 2019).
-  late    Awake in the second half of the night, or up an hour+ early: late night +2 °F (+3 if 2 of the last 3
-          nights), less air. REM sleep fills the late night, and a cool bed disturbs sleep more than a warm one (Haskell 1981;
-          Okamoto-Mizuno 2012).
-  early   Little deep sleep lately: deep-sleep hours 2 °F cooler, more air (Haskell 1981; Okamoto-Mizuno 2012;
-          Tsuzuki 2008).
-  temp    Skin temperature well above baseline: every night phase 2-3 °F cooler, more air overnight (Tsuzuki 2008).
-          Well below: +1 °F, less air.
-  strain  Oura's HRV balance or resting heart rate score under 60: deep-sleep hours 1 °F cooler (Okamoto-Mizuno 2012).
-  timing  The deep-sleep hours end where the sleeper's own nights have had 75% of their deep sleep (2-4 h).
+  late    Awake in the second half of last night (carries over: +13-17 min the next night): late night +2 °F (+3 if
+          2 of the last 3 nights), less air; only if last night's skin wasn't warm (under +0.15 °C) and the bedroom
+          isn't warm, since warm-skin nights had MORE waking (Raymann 2008; Haskell 1981).
+  early   Little deep sleep lately (carries over: 7-11 min less the next night): deep-sleep hours 2 °F cooler, more air
+          (Haskell 1981; Okamoto-Mizuno 2012; Tsuzuki 2008).
+  temp    Skin temperature well above baseline (those were the most broken nights): every night phase 2-3 °F cooler,
+          more air overnight (Tsuzuki 2008).
+  strain  Oura's HRV balance or resting heart rate score under 60 (carries over): deep-sleep hours 1 °F cooler
+          (Okamoto-Mizuno 2012).
+  room    A cool or warm bedroom (optional sensor): night steps 1-3 °F warmer or cooler.
+  timing  When the deep-sleep hours are the cooler part tonight: they end where the sleeper's own nights have had 75%
+          of their deep sleep (2-4 h). A program that starts the night warmer keeps its own length.
+
+Changes the same way on one phase don't add up (the largest applies): several signals of one rough night (raised skin
+temperature, low HRV, little deep sleep together when ill) would otherwise triple the response.
   wake    The end of the night, per weekday / weekend rule: a fixed time, the usual Oura wake time, the time in a
           window that most often finds them in light sleep, or a sleep amount after which their nights show little
           deep sleep and REM (Tassi & Muzet 2000; Hilditch & McHill 2019).
+
+Left out after that check: slow-to-fall-asleep (didn't carry over), waking early for good (the nights after weren't
+more broken; it peaks in spring, i.e. light), and warming for cool skin (cool-skin nights were the best ones).
 
 Every night phase stays within 6 °F (3.5 °C) of normal and within the device's limits; fan (if any) within the
 profile's night range; the warm-up and wake phases are never changed.
@@ -41,6 +50,7 @@ DEEP_SHARE = 0.75
 SLEEP_TARGET_DEFAULT = 450  # 7 h 30 min asleep until the sleeper's own nights say otherwise
 WAKE_MIN_ASLEEP = 20  # nights still asleep at a candidate wake time, for it to count
 WAKE_TOL = 0.03  # scores this close to the best count as equal: the later one wins (more sleep)
+WARM_SKIN_C = 0.15  # skin this far over baseline (Oura, °C) or more: late waking isn't treated as a cold bed
 
 # The studies the rules cite, on PubMed.
 REFS = {
@@ -239,12 +249,16 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         d = deg(delta_f)
         return f"{abs(d):g}°"
 
+    # Each rule's temperature and fan changes, per phase: applied together after the rules (see "one response").
+    pending: dict[str, dict[str, list[tuple[float, int]]]] = {k: {"temp": [], "fan": []} for k in by}
+
     def change(keys, dtemp_f=0, dmin=0, why="", science="", short="", dfan=0, topics=()):
         dfan = dfan if has_fan else 0
         for k in keys:
-            by[k]["temp"] += deg(dtemp_f)
+            if dtemp_f:
+                pending[k]["temp"].append((deg(dtemp_f), len(changes)))
             if dfan:
-                by[k]["fan"] += dfan
+                pending[k]["fan"].append((dfan, len(changes)))
             if dmin:
                 by[k]["minutes"] += dmin
         topics = list(topics) + (["air"] if dfan else [])  # the studies tonight's note can cite (engine/studies.py)
@@ -306,37 +320,45 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
     facts.update({"usual_latency": lat_med and round(lat_med), "usual_late_awake": late_med and round(late_med),
                   "usual_deep": deep_med and round(deep_med), "baseline_nights": len(base)})
 
-    # ease: slow to fall asleep.
-    if lat_med is not None and recent:
-        m = statistics.median([n["latency"] for n in recent])
-        if m >= 20 and m >= lat_med + lat_sd:
-            extra = 30 if m >= 30 else 15
-            change(["ease"], dmin=extra,
-                   why=f"Slow to fall asleep lately ({m:.0f} min, usually {lat_med:.0f}): {extra} min more of the ease-down.",
-                   science="Warm skin starts sleep sooner (Kräuchi 1999; Raymann 2008; Haghayegh 2019).",
-                   short=f"Ease-down +{extra} min: slow to fall asleep lately", topics=["ease"])
+    # (No "slow to fall asleep" rule: on 1,400 replayed Oura nights of two sleepers, a few slow nights in a row
+    # didn't predict a slow night next (next-night latency +0.4 / +2.4 min, both within noise), so lengthening
+    # tonight's warm ease-down would answer noise. The normal program's ease-down stays.)
 
-    # late: awake in the second half of the night, or up early.
+    # Last night's Oura readiness: skin temperature against the sleeper's baseline, HRV balance, resting heart rate.
+    r = readiness.get(today.isoformat()) or (readiness.get(last["day"]) if last else None) or {}
+    dev, trend = r.get("temperature_deviation"), r.get("temperature_trend_deviation")
+    contrib = r.get("contributors") or {}
+    facts.update({"temp_deviation": dev, "temp_trend": trend, "readiness": r.get("score"),
+                  "hrv_balance": contrib.get("hrv_balance"), "resting_hr_score": contrib.get("resting_heart_rate")})
+    room = profile.get("room_temp")
+    room_f = None if room is None else (room if unit == "°F" else room * 9 / 5 + 32)
+
+    # late: awake in the second half of the night. It carries over (next night +13-17 min awake late, on 1,400
+    # replayed nights) and is worst in winter. The bed is warmed only when nothing points to heat: on nights with warm
+    # skin the sleepers woke MORE, so warming then would be the wrong way (the skin rule below cools those nights).
+    # Waking up early for good isn't a trigger: the nights after it weren't more broken, and it peaks in spring
+    # (light), not winter.
     def restless(n: dict[str, Any]) -> bool:
-        own = usual[n["weekend"]]
-        early_up = own is not None and (own - n["end_min"]) >= 60 and n["end_min"] >= 120
-        return (late_med is not None and n["late_awake"] >= late_med + max(10, late_sd)) or early_up
+        return late_med is not None and n["late_awake"] >= late_med + max(10, late_sd)
 
     flagged = [n for n in recent if restless(n)]
     if last and restless(last):
         bump = 3 if len(flagged) >= 2 else 2
-        own = usual[last["weekend"]]
-        woke_early = own is not None and own - last["end_min"] >= 60
-        what = (f"woke for good at {ampm(last['end_min'])} (usually {ampm(own)})" if woke_early
-                else f"{last['late_awake']} min awake in the second half (usually {late_med:.0f})")
-        change(["late"], dtemp_f=bump, dfan=-5,
-               why=f"Last night you {what}" + (f"; {len(flagged)} of the last 3 nights" if len(flagged) >= 2 else "")
-                   + f": late night {fmt(bump)} warmer" + air("", " and fan 5% lower (less cool air over you)", -5) + ".",
-               science="REM sleep fills the late night, and a cool bed disturbs sleep more than a warm one"
-                       + ("; less air means less heat drawn off the skin" if has_fan else "")
-                       + " (Haskell 1981; Okamoto-Mizuno 2012).",
-               short=f"Late night +{fmt(bump)}: " + (f"you woke at {ampm(last['end_min'])}" if woke_early
-                                                     else "restless late last night"), topics=["late"])
+        warm_skin = dev is None or dev >= WARM_SKIN_C
+        warm_room = room_f is not None and room_f > ROOM_BAND_F[1]
+        if warm_skin or warm_room:
+            facts["late_held"] = ("no skin temperature from Oura" if dev is None else
+                                  f"skin {dev:+.1f} °C over baseline" if warm_skin else "warm bedroom")
+        else:
+            change(["late"], dtemp_f=bump, dfan=-5,
+                   why=f"Last night you were awake {last['late_awake']} min in the second half (usually {late_med:.0f})"
+                       + (f"; {len(flagged)} of the last 3 nights" if len(flagged) >= 2 else "")
+                       + f", with your skin no warmer than usual: late night {fmt(bump)} warmer"
+                       + air("", " and fan 5% lower (less cool air over you)", -5) + ".",
+                   science="Gently warming the skin cuts night-time waking and early-morning awakenings, and a cool "
+                           "bed disturbs sleep more than a warm one" + ("; less air draws less heat off the skin" if has_fan
+                                                                         else "") + " (Raymann 2008; Haskell 1981).",
+                   short=f"Late night +{fmt(bump)}: restless late last night", topics=["late"])
 
     # early: little deep sleep.
     if deep_med is not None and recent:
@@ -350,12 +372,8 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                            + " (Haskell 1981; Okamoto-Mizuno 2012" + ("; Tsuzuki 2008" if has_fan else "") + ").",
                    short=f"Deep-sleep hours −{fmt(2)}: less deep sleep lately", topics=["early"])
 
-    # temp: skin temperature against baseline (Oura readiness).
-    r = readiness.get(today.isoformat()) or (readiness.get(last["day"]) if last else None) or {}
-    dev, trend = r.get("temperature_deviation"), r.get("temperature_trend_deviation")
-    contrib = r.get("contributors") or {}
-    facts.update({"temp_deviation": dev, "temp_trend": trend, "readiness": r.get("score"),
-                  "hrv_balance": contrib.get("hrv_balance"), "resting_hr_score": contrib.get("resting_heart_rate")})
+    # temp: skin temperature well above baseline (Oura). Warm-skin nights were the most broken (more wake, less deep
+    # sleep) for both sleepers on 1,700 nights; the whole night runs cooler.
     if dev is not None:
         if dev >= 0.4 or (trend or 0) >= 0.3:
             cut = 3 if dev >= 0.7 else 2
@@ -370,17 +388,9 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                    topics=["warm_skin"] + (["air"] if more else []))
             if more:  # more air only overnight: the ease-down and pre-wake are there to warm
                 for k in ("early", "late"):
-                    by[k]["fan"] += more
+                    pending[k]["fan"].append((more, len(changes) - 1))
                 changes[-1]["fan"] = more
-        elif dev <= -0.4 and (trend or 0) <= -0.2:
-            change(["early", "late"], dtemp_f=1, dfan=-5,
-                   why=f"Skin temperature {dev:+.1f} °C under your baseline: night {fmt(1)} warmer"
-                       + air("", ", fan 5% lower", -5) + ".",
-                   science="A body running cool holds on to heat; a little more warmth"
-                           + (" and less air (convective heat loss rises with air speed)" if has_fan else "")
-                           + " keep the bed near thermoneutral (Tsuzuki 2008).",
-                   short=f"Night +{fmt(1)}" + (", less air" if has_fan else "") + ": skin temperature running low",
-                   topics=["cool_skin"])
+    # (No warming for skin running cool: those were the sleepers' best nights, least wake. Nothing to fix.)
 
     # strain: HRV balance or resting heart rate low.
     low = [n for n, v in (("HRV balance", contrib.get("hrv_balance")),
@@ -393,9 +403,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
 
     # room: the bedroom's temperature (an optional sensor). A cool room draws heat from the sleeper, a warm one holds
     # it in: the night steps make up 1 °F for every 3 °F outside a comfortable band, at most 3 °F.
-    room = profile.get("room_temp")
     if room is not None:
-        room_f = room if unit == "°F" else room * 9 / 5 + 32
         facts["room_temp"] = room
         lo_f, hi_f = ROOM_BAND_F
         science = ("A cool or warm bedroom shifts the bed's microclimate; sleep is deepest and least broken near "
@@ -412,6 +420,24 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                    why=f"The bedroom is warm ({shown}): deep-sleep hours and late night {fmt(cut)} cooler.",
                    short=f"Night −{fmt(cut)}: warm bedroom ({shown})", topics=["room"])
 
+    # ----- one response -----
+    # Changes the same way on a phase don't add up: the largest applies. A rough night often trips several signals of
+    # one cause (raised skin temperature, low HRV and little deep sleep together when ill): on ~10% of past nights two
+    # or three cooling rules fired together, which summed to 4-6 °F. Opposite changes net out.
+    binding: set[int] = set()
+    for k, p in pending.items():
+        for field in ("temp", "fan"):
+            ups = [x for x in p[field] if x[0] > 0]
+            downs = [x for x in p[field] if x[0] < 0]
+            for x in (max(ups, key=lambda x: x[0]) if ups else None, min(downs, key=lambda x: x[0]) if downs else None):
+                if x:
+                    by[k][field] += x[0]
+                    binding.add(x[1])
+    covered = [c["short"] for i, c in enumerate(changes) if i not in binding and (c["temp"] or c["fan"])]
+    if covered:
+        facts["covered"] = covered  # a larger change tonight already does what these would
+        changes[:] = [c for i, c in enumerate(changes) if i in binding or not (c["temp"] or c["fan"])]
+
     # ----- caps -----
     shift = deg(MAX_SHIFT_F)
     for s in steps:
@@ -426,25 +452,30 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
     # The phase before waking warms toward getting up: never cooler than the late night it follows.
     if by["prewake"]["temp"] < by["late"]["temp"]:
         by["prewake"]["temp"] = by["late"]["temp"]
-    if by["ease"]["minutes"]:
-        by["ease"]["minutes"] = max(30, min(90, by["ease"]["minutes"]))
     if has_fan:
         for s in steps:
             if s["key"] in NIGHT_PHASES:
                 s["fan"] = max(profile["fan_min"], min(profile["fan_max"], s["fan"]))
 
     # ----- timing: the deep-sleep hours end where this sleeper's nights have had most of their deep sleep -----
+    # Only when tonight's deep-sleep hours are the cooler part (cooler, or as warm with more air): that's what sizing
+    # them to deep sleep is for. A program that's warmer early (a sleeper who starts the night warm) keeps its own
+    # length: shortening it would cool the REM-rich later night sooner.
     d75 = deep_window(hist)
     facts["deep_75_min"] = d75
-    if d75 is not None:
+    e, la = by["early"], by["late"]
+    cooler = e["temp"] < la["temp"] or (has_fan and e["temp"] == la["temp"] and e["fan"] > la["fan"])
+    if d75 is not None and not cooler:
+        facts["deep_window_held"] = "the deep-sleep hours aren't cooler than the late night tonight"
+    elif d75 is not None:
         lat_now = max(lat_usual, statistics.median([n["latency"] for n in recent]) if recent else 0)
         mins = lat_now + d75 - by["warmup"]["minutes"] - by["ease"]["minutes"]
         mins = int(max(EARLY_RANGE[0], min(EARLY_RANGE[1], 5 * round(mins / 5))))
         old = by["early"]["minutes"]
-        by["early"]["minutes"] = mins
-        if abs(mins - old) >= 15 and (by["early"]["temp"], by["early"].get("fan")) != (by["late"]["temp"], by["late"].get("fan")):
-            science = ("Deep sleep is concentrated in the first sleep cycles; REM, which needs a warmer bed, fills the "
-                       "later ones (Haskell 1981; Okamoto-Mizuno 2012).")
+        if abs(mins - old) >= 15:
+            by["early"]["minutes"] = mins
+            science = ("Deep sleep is concentrated in the first sleep cycles; the cooler hours end when most of it is "
+                       "done, so the REM-rich later night isn't kept cool (Haskell 1981; Okamoto-Mizuno 2012).")
             changes.append({
                 "steps": ["early", "late"], "temp": 0, "fan": 0, "minutes": mins - old,
                 "why": (f"The deep-sleep hours run {mins // 60} h {mins % 60:02d} min instead of {old // 60} h"

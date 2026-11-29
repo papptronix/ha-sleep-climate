@@ -1,9 +1,9 @@
 """The library of studies behind the night's changes (engine/studies.py), kept up to date from PubMed.
 
 Once a week, in the background: two PubMed searches per topic (its most relevant papers, and the most relevant of the
-last two years), then the abstracts of the papers not seen before in one or two requests (the first time ~250, ~4 MB;
-later weeks only new papers). Measured against PubMed 11-28: first fill 24 requests, 4.2 MB, ~22 s; a week later
-23 requests, ~0.3 MB. Requests go 0.4 s apart (NCBI allows 3 a second), far under the 100-request jobs NCBI asks to
+last two years), then the abstracts of the papers not seen before in one or two requests (the first time ~210, ~3.6 MB;
+later weeks only new papers). Measured against PubMed 11-28: first fill 20 requests, 3.6 MB, ~18 s; a week later
+19 requests, ~0.2 MB. Requests go 0.4 s apart (NCBI allows 3 a second), far under the 100-request jobs NCBI asks to
 keep to off-peak hours. Papers about animals, sleep apnea and the like are dropped.
 With an AI Task entity set (the AI note option), each new paper's abstract is boiled down once to one sentence on what
 it found, which every night's note then uses; without one, the abstract's own conclusion is used. The library and when
@@ -34,7 +34,7 @@ PAUSE_S = 0.4  # between PubMed requests
 FETCH_CHUNK = 200
 GIST_BATCH = 8
 GIST_TIMEOUT_S = 90
-MAX_GIST_CALLS = 40  # per refresh (the first fills ~250 papers in ~30 calls)
+MAX_GIST_CALLS = 40  # per refresh (the first fills ~180 papers in ~23 calls)
 GIST_TRIES = 3  # a paper the AI hasn't summed up after this many tries keeps the abstract's own conclusion
 
 GIST_PROMPT = """Below are abstracts of sleep studies, each headed by its PubMed id. For each one, write a single plain \

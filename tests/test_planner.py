@@ -30,12 +30,44 @@ def test_ordinary_night_is_normal():
     assert by_key(p)["late"]["temp"] == 80
 
 
-def test_slow_to_fall_asleep_lengthens_ease():
+def test_slow_to_fall_asleep_changes_nothing():
     nights = oura_history(TODAY, latency_min=35)
     nights[-2]["latency"] = nights[-3]["latency"] = 35 * 60
     p = run(nights)
-    assert by_key(p)["ease"]["minutes"] == 45 + 30
-    assert any("Ease-down" in c["short"] for c in p["changes"])
+    assert by_key(p)["ease"]["minutes"] == 45 and not p["changes"]
+
+
+def _restless(n=1):
+    nights = oura_history(TODAY, late_awake_epochs=12)  # an hour awake in the second half last night
+    for k in range(2, 2 + n - 1):
+        nights[-k] = nights[-1] | {"day": nights[-k]["day"], "sleep_phase_5_min": nights[-1]["sleep_phase_5_min"]}
+    return nights
+
+
+def test_restless_late_warms_when_skin_is_not_warm():
+    ready = {TODAY.isoformat(): {"temperature_deviation": 0.0, "contributors": {}}}
+    p = run(_restless(), ready)
+    s = by_key(p)
+    assert s["late"]["temp"] == 80 + 2 and s["late"]["fan"] == 30 and s["early"]["temp"] == 80
+    c = next(c for c in p["changes"] if c["short"].startswith("Late night"))
+    assert "skin no warmer than usual" in c["why"] and [r["t"] for r in c["refs"]] == ["Raymann 2008", "Haskell 1981"]
+    p = run(_restless(2), ready)
+    assert by_key(p)["late"]["temp"] == 80 + 3  # 2 of the last 3 nights
+
+
+def test_restless_late_with_warm_skin_or_room_is_not_warmed():
+    for ready, room in (({TODAY.isoformat(): {"temperature_deviation": 0.2, "contributors": {}}}, None),
+                        ({}, None),  # no skin temperature: not warmed either
+                        ({TODAY.isoformat(): {"temperature_deviation": 0.0, "contributors": {}}}, 75)):
+        p = run(_restless(), ready, **({"room_temp": room} if room else {}))
+        assert by_key(p)["late"]["temp"] <= 80
+        assert not any(c["short"].startswith("Late night") for c in p["changes"]) and p["facts"]["late_held"]
+
+
+def test_cool_skin_changes_nothing():
+    ready = {TODAY.isoformat(): {"temperature_deviation": -0.8, "temperature_trend_deviation": -0.5, "contributors": {}}}
+    p = run(oura_history(TODAY), ready)
+    assert not p["changes"] and by_key(p)["late"]["temp"] == 80
 
 
 def test_hot_skin_cools_and_adds_air():
@@ -45,6 +77,34 @@ def test_hot_skin_cools_and_adds_air():
     assert s["early"]["temp"] == 80 - 3 and s["late"]["temp"] == 80 - 3
     assert s["late"]["fan"] == 50  # 35 + 15, within the 20-50 range
     assert s["warmup"]["temp"] == 100  # never changed
+
+
+def test_one_response_to_one_rough_night():
+    """Raised skin temperature, low HRV and little deep sleep together: the largest cooling applies, not the sum."""
+    nights = oura_history(TODAY, deep_min=30)
+    for k in (2, 3):
+        nights[-k]["deep_sleep_duration"] = 30 * 60
+    ready = {TODAY.isoformat(): {"temperature_deviation": 0.8, "contributors": {"hrv_balance": 40}}}
+    p = run(nights, ready)
+    s = by_key(p)
+    assert s["early"]["temp"] == 80 - 3 and s["late"]["temp"] == 80 - 3  # not 80 - 6
+    assert s["early"]["fan"] == 50  # +15 (the largest), within the range
+    assert [c["short"].split(":")[0] for c in p["changes"] if c["temp"]] == ["Night −3°, more air"]
+    assert len(p["facts"]["covered"]) == 2  # low deep sleep, low HRV: already covered tonight
+
+
+def test_deep_window_only_sizes_cooler_deep_hours():
+    warm_early = [dict(s, temp={"early": 91, "late": 84}.get(s["key"], s["temp"])) for s in program.preset("warm_air", "°F")]
+    p = planner.plan(planner.nights_by_day(oura_history(TODAY)), {}, profile(normal=warm_early), TODAY)
+    early = by_key(p)["early"]
+    assert early["minutes"] == early["normal_minutes"] and "deep_window_held" in p["facts"]
+    assert not any(c["short"].startswith("Deep-sleep hours") for c in p["changes"])
+
+
+def test_own_ease_down_length_is_kept():
+    short = [dict(s, minutes=15) if s["key"] == "ease" else s for s in program.preset("warm_air", "°F")]
+    p = planner.plan(planner.nights_by_day(oura_history(TODAY)), {}, profile(normal=short), TODAY)
+    assert by_key(p)["ease"]["minutes"] == 15
 
 
 def test_no_fan_device_never_mentions_fan():
