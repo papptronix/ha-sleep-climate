@@ -91,7 +91,9 @@ Pick an **AI task** in the settings (any provider you've set up in Home Assistan
 model) and the pop-up adds one or two sentences on what changes tonight and why. The note is written in the
 background and never holds up the bed; without an AI task, or if it doesn't answer within 30 seconds, the plan's own
 short lines are shown. Only tonight's plan is sent: the steps against your normal program, the changes and their
-reasons, the end time, and the sleeper's name as you entered it. The pop-up can be turned off in the same settings.
+reasons, the end time, the sleeper's name as you entered it, and tonight's studies (below). The note backs its reasons
+with those studies, citing them as small linked numbers with the list underneath. The pop-up can be turned off in the
+same settings.
 
 ### The card (optional)
 
@@ -189,7 +191,26 @@ start.
 
 Temperatures follow Home Assistant's unit system.
 
-Each change carries its references as PubMed links in the plan's attributes. This is a comfort tool, not medical advice.
+These are the studies the rules were built on. Each night's note draws on a wider, growing set:
+
+### Tonight's studies
+
+Once a week, Sleep Climate searches PubMed for studies on sleep and the bed's climate, one search per topic above
+(falling asleep, deep sleep, the late night, skin temperature, heart rate, the bedroom, airflow, waking up). Papers
+about animals, sleep apnea and the like are set aside, and only papers it hasn't seen before are fetched (the first
+time ~230, about 4 MB; after that a handful a week). With an AI task picked, each new paper's abstract is boiled
+down once to one sentence on what it found (eight papers per request, so the first fill is about 25-30 requests, then
+one or two a week); without one, the abstract's own conclusion is used. The library (~100 KB) is kept in
+`.storage/sleep_climate.studies`.
+
+Each night, for each change, it picks the two studies whose findings best fit that change's reasons (stronger
+evidence and newer papers a little ahead), up to six in all. Studies cited in the last 30 days step back so others
+get their turn. The AI note gets their one-sentence findings, so a typical night adds about 200 words to its
+request and no extra requests. Only the studies the note actually cites are listed under it. Without an AI note, each
+change lists its own two studies. The searches send PubMed only fixed search terms, nothing about you, within NCBI's
+limit of three requests a second. Without internet access to PubMed, the studies in the table above are used.
+
+This is a comfort tool, not medical advice.
 
 ## Adding a device
 

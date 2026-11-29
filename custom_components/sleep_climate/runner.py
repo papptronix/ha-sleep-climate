@@ -38,7 +38,9 @@ from .const import (
 )
 from .coordinator import PlanCoordinator
 from .devices import ClimateBed
+from .studies import StudyLibrary
 from .engine import learn, program
+from .engine.studies import cite
 from .summary import WAIT, prompt, text_of
 
 _LOGGER = logging.getLogger(__name__)
@@ -95,6 +97,9 @@ class NightRunner:
         for update in list(self._listeners):
             update()
 
+    def _studies(self) -> StudyLibrary:
+        return self.hass.data[DOMAIN]["studies"]
+
     # ----- start / stop -----
     def preview(self, now: dt.datetime) -> dict[str, Any]:
         """Tonight's run if it started at `now`: the plan's steps if it is fresh, else the normal program; fitted to
@@ -122,6 +127,10 @@ class NightRunner:
         if ch:
             tm = _ampm(end)
             changes.append(dict(ch, short=ch["short"].replace("{time}", tm), why=ch["why"].replace("{time}", tm)))
+        # Tonight's studies (studies.py): the few that fit tonight's changes, for the note and each change's footnote.
+        found, numbers = self._studies().pick(self.entry.entry_id, changes, now.date())
+        changes = [dict(c, refs=[{"t": found[n - 1]["t"], "u": found[n - 1]["u"]} for n in nums] or c.get("refs") or [])
+                   for c, nums in zip(changes, numbers[:len(changes)], strict=True)]
         return {
             "started": now.isoformat(),
             "end": end.isoformat(),
@@ -133,7 +142,9 @@ class NightRunner:
             "changes": changes,
             "index": None,
             "started_by": None,
+            "studies": found,
             "note": None,
+            "note_refs": [],
             "note_pending": False,
         }
 
@@ -160,7 +171,7 @@ class NightRunner:
 
     async def _write_note(self, ai_entity: str, started: str) -> None:
         """The AI's sentence on tonight (optional): written in the background, never holding up the bed."""
-        text = ""
+        text, refs = "", []
         try:
             async with asyncio.timeout(WAIT.total_seconds()):
                 response = await self.hass.services.async_call(
@@ -169,7 +180,7 @@ class NightRunner:
                      "instructions": prompt(self.entry.title, self.run, self.hass.config.units.temperature_unit,
                                             self.hass.config.language)},
                     blocking=True, return_response=True)
-            text = text_of(response)
+            text, refs = cite(text_of(response), self.run.get("studies") or [])
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - the note is optional: the card shows the plan's own lines instead
@@ -177,16 +188,21 @@ class NightRunner:
         if not self.run or self.run["started"] != started:
             return  # that run is over (or another one started)
         self.run["note"] = text or None
+        self.run["note_refs"] = refs if text else []
         self.run["note_pending"] = False
         await self._store.async_save(self.run)
+        # Cited tonight: these give the library's other studies their turn in the coming weeks.
+        shown = [r["id"] for r in refs] if text else [s["id"] for s in self.run.get("studies") or []]
+        await self._studies().async_cited(self.entry.entry_id, shown, dt_util.parse_datetime(started).date())
         if text:
             self.hass.bus.async_fire(EVENT_NOTE, {"entry_id": self.entry.entry_id, "name": self.entry.title,
-                                                  "started": started, "text": text})
+                                                  "started": started, "text": text, "refs": refs})
         self._notify()
 
     async def _remember(self, run: dict[str, Any], reason: str) -> None:
         self.last = {"started": run["started"], "ended": dt_util.now().isoformat(timespec="seconds"), "reason": reason,
-                     "summary": run["summary"], "note": run.get("note"), "plan_used": run.get("plan_used")}
+                     "summary": run["summary"], "note": run.get("note"), "note_refs": run.get("note_refs") or [],
+                     "plan_used": run.get("plan_used")}
         await self._last_store.async_save(self.last)
 
     async def async_restore(self) -> None:

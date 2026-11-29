@@ -2,22 +2,26 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import datetime as dt
 import hashlib
 import logging
 from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_entry_oauth2_flow, config_validation as cv
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
-from .const import CONF_CLIMATE, CONF_HVAC_MODE, DOMAIN
+from .const import CONF_AI_TASK, CONF_CLIMATE, CONF_HVAC_MODE, DOMAIN
 from .coordinator import PlanCoordinator
 from .devices import ClimateBed, device_for
 from .oura import OuraClient
 from .runner import NightRunner
 from .services import async_setup_services
+from .studies import StudyLibrary
 from .websocket import async_setup_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -27,7 +31,14 @@ CARD = Path(__file__).parent / "frontend" / "sleep-climate-card.js"
 CARD_URL = f"/{DOMAIN}/sleep-climate-card.js"
 
 
+STUDIES_FIRST_S = 120  # after startup, then every 12 h: the study library is refreshed when due (weekly)
+STUDIES_EVERY = dt.timedelta(hours=12)
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    studies = StudyLibrary(hass)
+    await studies.async_load()
+    hass.data.setdefault(DOMAIN, {})["studies"] = studies
     async_setup_services(hass)
     async_setup_websocket(hass)
     await _async_register_card(hass)
@@ -70,6 +81,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: SleepClimateConfigEntry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # A run in progress (saved) carries on: after a restart, or a reload when the options change.
     await runner.async_restore()
+
+    @callback
+    def refresh_studies(_now: dt.datetime | None = None) -> None:
+        studies: StudyLibrary = hass.data[DOMAIN]["studies"]
+        ai = entry.options.get(CONF_AI_TASK)
+        if studies.due(dt_util.utcnow()) or (ai and studies.needs_gists()):
+            entry.async_create_background_task(hass, studies.async_refresh(ai), f"{DOMAIN} studies")
+
+    entry.async_on_unload(async_call_later(hass, STUDIES_FIRST_S, refresh_studies))
+    entry.async_on_unload(async_track_time_interval(hass, refresh_studies, STUDIES_EVERY))
     return True
 
 

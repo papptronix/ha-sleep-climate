@@ -115,6 +115,19 @@ def test_popup_fills_in_the_note(page):
     assert not page.evaluate(f"!!{SHEET}")  # once per start
 
 
+def test_note_cites_studies(page):
+    refs = [{"id": "17899214", "t": "Tsuzuki et al. 2008", "u": "https://pubmed.ncbi.nlm.nih.gov/17899214/"},
+            {"id": "1", "t": "Not PubMed", "u": "https://example.com/x"}]
+    setup(page, card=True, data=card_data(note="Moving air cuts time awake [1]; <b>not bold</b> [2] [7].", note_refs=refs))
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")
+    words = "__card.shadowRoot.querySelector('.words')"
+    assert page.evaluate(f"{words}.querySelector('.ai').innerText") == "Moving air cuts time awake1; <b>not bold</b>."
+    assert page.evaluate(f"[...{words}.querySelectorAll('.ai sup a')].map(a => a.href)") == [refs[0]["u"]]
+    assert page.evaluate(f"{words}.querySelector('.refs').innerText") == "1 Tsuzuki et al. 2008"  # only PubMed links
+    assert page.evaluate(f"{words}.querySelectorAll('b').length") == 0
+
+
 @pytest.mark.parametrize(("started_by", "popup", "people", "shown"), [
     ("u2", True, [], False),       # someone else started it
     ("u1", False, [], False),      # pop-up turned off

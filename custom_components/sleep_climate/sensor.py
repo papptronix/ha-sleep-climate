@@ -71,7 +71,8 @@ class PhaseSensor(SleepClimateEntity, SensorEntity):
         return {"temperature": step.get("temp"), "fan": step.get("fan"), "step_ends": step.get("end"),
                 **{k: run[k] for k in ("summary", "started", "end", "kind", "plan_used", "schedule",
                                         "normal_schedule", "changes")},
-                "note": run.get("note"), "note_pending": run.get("note_pending", False)}
+                "note": run.get("note"), "note_refs": run.get("note_refs") or [],
+                "note_pending": run.get("note_pending", False)}
 
 
 class EndSensor(SleepClimateEntity, SensorEntity):

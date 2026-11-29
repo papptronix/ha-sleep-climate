@@ -3,13 +3,36 @@ from __future__ import annotations
 
 import datetime as dt
 import random
+from unittest.mock import AsyncMock, patch
 
 import pytest
+
+from homeassistant.components.application_credentials import ClientCredential, async_import_client_credential
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+
+from custom_components.sleep_climate.const import DOMAIN
 
 
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     yield
+
+
+@pytest.fixture
+async def setup_credentials(hass: HomeAssistant) -> None:
+    assert await async_setup_component(hass, "application_credentials", {})
+    await async_import_client_credential(hass, DOMAIN, ClientCredential("client-id", "client-secret"), DOMAIN)
+
+
+@pytest.fixture(autouse=True)
+def no_pubmed(request):
+    """The study library isn't refreshed from PubMed in tests (test_studies.py mocks PubMed itself)."""
+    if "pubmed" in request.keywords:
+        yield
+        return
+    with patch("custom_components.sleep_climate.studies.StudyLibrary.async_refresh", AsyncMock()):
+        yield
 
 
 def oura_night(day: dt.date, *, bed: str = "22:30", hours: float = 8.0, latency_min: int = 12, deep_min: int = 90,

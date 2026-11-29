@@ -1,6 +1,7 @@
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = ["pubmed: the study library talks to (mocked) PubMed itself"]
 
 [tool.ruff]
 line-length = 130

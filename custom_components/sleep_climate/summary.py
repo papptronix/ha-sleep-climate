@@ -1,7 +1,8 @@
 """The optional AI-written note for tonight's program: one or two sentences on what changes and why.
 
 Written through Home Assistant's AI Task (any provider the user has set up), in the background when a program
-starts. Only tonight's plan is sent: the steps against normal, the changes and their reasons, and the end time."""
+starts. Only tonight's plan is sent: the steps against normal, the changes and their reasons, the end time, and the
+studies picked for tonight (engine/studies.py: what each found, in one sentence), which the note cites as [1], [2]."""
 from __future__ import annotations
 
 import datetime as dt
@@ -9,19 +10,26 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
+from .engine.studies import prompt_lines
+
 PROMPT = """You write the caption above a small chart in {name}'s Home Assistant app, shown once when their bed's \
 night program starts. The chart has two lines: the normal program (dashed) and tonight's (solid).
 
-In one or two short sentences (40 words at most), say what is different tonight from normal (temperature, fan, \
+In one or two short sentences (45 words at most), say what is different tonight from normal (temperature, fan, \
 timing) and why, from the reasons below. Talk to {name} directly ("you"). Plain words, temperatures in {unit}, times \
 like 8:40 AM. No greeting, no emoji, no markdown, no numbers you weren't given. If tonight is the same as normal, say \
 so in one sentence. Write in this language: {language}.
+
+Back the why with the studies listed at the end: put what a study found in your own plain words where it fits a \
+reason, followed by its number in square brackets, like "since a cooler bed brings deeper sleep [2]". Cite one or \
+two studies, three at most, and only for something the study's finding says; don't name the authors.
 
 Tonight (step: from-to, temperature, fan; normal in brackets):
 {steps}
 Tonight ends at {end}; the normal program would end at {normal_end}.
 Reasons for tonight's changes, from {name}'s Oura ring:
-{reasons}"""
+{reasons}
+{studies}"""
 
 
 def _clock(iso: str) -> str:
@@ -41,15 +49,19 @@ def prompt(name: str, run: dict[str, Any], unit: str, language: str) -> str:
     reasons = [f"- {c.get('why') or c.get('short')}" for c in run.get("changes") or []]
     if not run.get("plan_used"):
         reasons = ["- none: no recent Oura data, so the normal program runs"]
+    found = run.get("studies") or []
+    cited = (("Studies (number, who, what kind, what it found):\n" + prompt_lines(found)) if found
+             else "No studies tonight: don't cite any.")
     return PROMPT.format(name=name, unit=unit, language=language, steps="\n".join(lines), end=_clock(run["end"]),
-                         normal_end=_clock(normal_end), reasons="\n".join(reasons) or "- none: normal program")
+                         normal_end=_clock(normal_end), reasons="\n".join(reasons) or "- none: normal program",
+                         studies=cited)
 
 
 def text_of(response: Any) -> str:
     """The sentence from an ai_task.generate_data response."""
     data = (response or {}).get("data") if isinstance(response, dict) else None
     text = data if isinstance(data, str) else ""
-    return " ".join(text.split())[:400]
+    return " ".join(text.split())[:500]
 
 
 WAIT = dt.timedelta(seconds=30)  # longer than this and the note is left out

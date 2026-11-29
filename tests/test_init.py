@@ -7,7 +7,6 @@ import time
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 
-from homeassistant.components.application_credentials import ClientCredential, async_import_client_credential
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_entry_oauth2_flow, entity_registry as er
@@ -35,12 +34,6 @@ BIORHYTHM = {
     "wake": {"temp": 104, "fan": 50, "minutes": 10},
 }
 START = dt.datetime(2026, 11, 18, 22, 0)  # Wednesday 10 PM (local)
-
-
-@pytest.fixture
-async def setup_credentials(hass: HomeAssistant) -> None:
-    assert await async_setup_component(hass, "application_credentials", {})
-    await async_import_client_credential(hass, DOMAIN, ClientCredential("client-id", "client-secret"), DOMAIN)
 
 
 def mock_oura(aioclient_mock: AiohttpClientMocker, today: dt.date) -> None:

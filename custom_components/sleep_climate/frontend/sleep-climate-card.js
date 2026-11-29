@@ -143,12 +143,29 @@ const phaseName = (s) => (STRINGS[LANG]?.[`phase_${s.key}`] || STRINGS[String(LA
 
 const NOTE_WAIT = 40e3;  // the AI note is waited for this long after a start
 
-// What changes tonight, and why: the AI's note if there is one, else the plan's own lines; the studies underneath.
+const refLink = (r, text) => `<a href="${r.u}" target="_blank" rel="noopener">${text}</a>`;
+
+// The AI note with its citations ([1], [2, 3]) as small numbers linked to the studies.
+function citedHtml(note, refs) {
+  const ok = (n) => refs[n - 1] && PUBMED.test(refs[n - 1].u);
+  return esc(note).replace(/\s?\[(\d+(?:\s*,\s*\d+)*)\]/g, (m, nums) => {
+    const links = nums.split(/\s*,\s*/).map(Number).filter(ok).map((n) => refLink(refs[n - 1], n));
+    return links.length ? `<sup>${links.join(",")}</sup>` : "";
+  });
+}
+
+// What changes tonight, and why: the AI's note if there is one (citing tonight's studies), else the plan's own lines
+// with their studies underneath.
 function wordsHtml(run, { notePending } = {}) {
   const changes = run.changes || [];
   const seen = new Set();
   const refs = changes.flatMap((c) => c.refs || []).filter((r) => r && PUBMED.test(r.u) && !seen.has(r.u) && seen.add(r.u));
-  const foot = refs.length ? `<p class="refs">${refs.map((r) => `<a href="${r.u}" target="_blank" rel="noopener">${esc(r.t)}</a>`).join("; ")}</p>` : "";
+  const foot = refs.length ? `<p class="refs">${refs.map((r) => refLink(r, esc(r.t))).join("; ")}</p>` : "";
+  const cited = run.note_refs || [];
+  if (run.note && cited.length) {
+    const list = cited.map((r, i) => (PUBMED.test(r.u) ? refLink(r, `${i + 1} ${esc(r.t)}`) : "")).filter(Boolean);
+    return `<p class="ai">${citedHtml(run.note, cited)}</p>` + (list.length ? `<p class="refs">${list.join(" · ")}</p>` : "");
+  }
   if (run.note) return `<p class="ai">${esc(run.note)}</p>` + (changes.length ? foot : "");
   if (notePending) return `<p class="ai wait">${esc(t("writing"))}</p>`;
   return changes.length
@@ -210,6 +227,8 @@ const STYLE = `
   @keyframes sc-pulse { 50% { opacity: .45; } }
   .refs { font-size: 11px; line-height: 1.4; color: var(--secondary-text-color); margin: 6px 0 0; }
   .refs a { color: inherit; }
+  .ai sup { font-size: 9px; line-height: 0; margin-left: 1px; }
+  .ai sup a { color: var(--secondary-text-color); text-decoration: none; }
   details { margin-top: 8px; font-size: 13px; }
   summary { cursor: pointer; color: var(--secondary-text-color); }
   table { width: 100%; border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums; }

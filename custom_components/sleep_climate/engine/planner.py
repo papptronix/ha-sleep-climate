@@ -9,7 +9,7 @@ capped changes are made, each from a published finding about temperature and sle
   ease    Slow to fall asleep lately: the ease-down runs 15-30 min longer. Warm skin starts sleep sooner
           (Kräuchi 1999; Raymann 2008; Haghayegh 2019).
   late    Awake in the second half of the night, or up an hour+ early: late night +2 °F (+3 if 2 of the last 3
-          nights), less air. REM sleep fills the late night and barely regulates body heat (Haskell 1981;
+          nights), less air. REM sleep fills the late night, and a cool bed disturbs sleep more than a warm one (Haskell 1981;
           Okamoto-Mizuno 2012).
   early   Little deep sleep lately: deep-sleep hours 2 °F cooler, more air (Haskell 1981; Okamoto-Mizuno 2012;
           Tsuzuki 2008).
@@ -200,7 +200,7 @@ def wake_change(kind: str, end: str, burst_at: int, wf: dict[str, Any]) -> dict[
                     f"{wf['light_pct']}% of the time, deep sleep {wf['deep_pct']}%, REM {wf['rem_pct']}%: the best moment "
                     f"in your {wf['window'][0]}-{wf['window'][1]} window to be woken. The warm burst starts then; off at "
                     f"{ampm(off)}."),
-            "science": INERTIA, "refs": refs_for(INERTIA)}
+            "science": INERTIA, "refs": refs_for(INERTIA), "topics": ["wake"]}
 
 
 # ---------- tonight's plan ----------
@@ -239,7 +239,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         d = deg(delta_f)
         return f"{abs(d):g}°"
 
-    def change(keys, dtemp_f=0, dmin=0, why="", science="", short="", dfan=0):
+    def change(keys, dtemp_f=0, dmin=0, why="", science="", short="", dfan=0, topics=()):
         dfan = dfan if has_fan else 0
         for k in keys:
             by[k]["temp"] += deg(dtemp_f)
@@ -247,8 +247,9 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                 by[k]["fan"] += dfan
             if dmin:
                 by[k]["minutes"] += dmin
+        topics = list(topics) + (["air"] if dfan else [])  # the studies tonight's note can cite (engine/studies.py)
         changes.append({"steps": list(keys), "temp": deg(dtemp_f), "fan": dfan, "minutes": dmin, "why": why,
-                        "science": science, "short": short, "refs": refs_for(science)})
+                        "science": science, "short": short, "refs": refs_for(science), "topics": topics})
 
     def air(more: str, less: str, dfan: int) -> str:
         """Wording for a fan change, only on devices with a fan."""
@@ -281,7 +282,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                            "why": (f"Wake at {{time}}: about {target // 60} h {target % 60:02d} min after you'd fall asleep "
                                    f"(you usually take {lat_usual} min), the earliest your {rule['earliest']}-"
                                    f"{rule['latest']} window allows. " + why_sleep),
-                           "science": INERTIA, "refs": refs_for(INERTIA)}}
+                           "science": INERTIA, "refs": refs_for(INERTIA), "topics": ["wake"]}}
         elif typ == "best" and wake and kind in wake:
             end, burst_at, wf = wake[kind]
             facts.setdefault("best_wake", {})[kind] = {"end": end, **wf}
@@ -313,7 +314,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
             change(["ease"], dmin=extra,
                    why=f"Slow to fall asleep lately ({m:.0f} min, usually {lat_med:.0f}): {extra} min more of the ease-down.",
                    science="Warm skin starts sleep sooner (Kräuchi 1999; Raymann 2008; Haghayegh 2019).",
-                   short=f"Ease-down +{extra} min: slow to fall asleep lately")
+                   short=f"Ease-down +{extra} min: slow to fall asleep lately", topics=["ease"])
 
     # late: awake in the second half of the night, or up early.
     def restless(n: dict[str, Any]) -> bool:
@@ -331,11 +332,11 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         change(["late"], dtemp_f=bump, dfan=-5,
                why=f"Last night you {what}" + (f"; {len(flagged)} of the last 3 nights" if len(flagged) >= 2 else "")
                    + f": late night {fmt(bump)} warmer" + air("", " and fan 5% lower (less cool air over you)", -5) + ".",
-               science="REM sleep fills the late night and barely regulates body heat, so a cool bed wakes you"
+               science="REM sleep fills the late night, and a cool bed disturbs sleep more than a warm one"
                        + ("; less air means less heat drawn off the skin" if has_fan else "")
                        + " (Haskell 1981; Okamoto-Mizuno 2012).",
                short=f"Late night +{fmt(bump)}: " + (f"you woke at {ampm(last['end_min'])}" if woke_early
-                                                     else "restless late last night"))
+                                                     else "restless late last night"), topics=["late"])
 
     # early: little deep sleep.
     if deep_med is not None and recent:
@@ -347,7 +348,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                    science="Deep sleep comes with the core temperature falling; early heat load cuts it"
                            + (", and more air carries more heat off the skin" if has_fan else "")
                            + " (Haskell 1981; Okamoto-Mizuno 2012" + ("; Tsuzuki 2008" if has_fan else "") + ").",
-                   short=f"Deep-sleep hours −{fmt(2)}: less deep sleep lately")
+                   short=f"Deep-sleep hours −{fmt(2)}: less deep sleep lately", topics=["early"])
 
     # temp: skin temperature against baseline (Oura readiness).
     r = readiness.get(today.isoformat()) or (readiness.get(last["day"]) if last else None) or {}
@@ -365,7 +366,8 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                    science="Raised skin temperature (illness, alcohol, a late workout) means the body is shedding heat "
                            "already" + ("; airflow lowers skin temperature and wake time in a warm bed" if has_fan else "")
                            + " (Tsuzuki 2008).",
-                   short=f"Night −{fmt(cut)}" + (", more air" if more else "") + ": skin temperature running high")
+                   short=f"Night −{fmt(cut)}" + (", more air" if more else "") + ": skin temperature running high",
+                   topics=["warm_skin"] + (["air"] if more else []))
             if more:  # more air only overnight: the ease-down and pre-wake are there to warm
                 for k in ("early", "late"):
                     by[k]["fan"] += more
@@ -377,7 +379,8 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                    science="A body running cool holds on to heat; a little more warmth"
                            + (" and less air (convective heat loss rises with air speed)" if has_fan else "")
                            + " keep the bed near thermoneutral (Tsuzuki 2008).",
-                   short=f"Night +{fmt(1)}" + (", less air" if has_fan else "") + ": skin temperature running low")
+                   short=f"Night +{fmt(1)}" + (", less air" if has_fan else "") + ": skin temperature running low",
+                   topics=["cool_skin"])
 
     # strain: HRV balance or resting heart rate low.
     low = [n for n, v in (("HRV balance", contrib.get("hrv_balance")),
@@ -385,7 +388,8 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
     if low:
         change(["early"], dtemp_f=-1, why=f"Oura flags your {' and '.join(low)}: deep-sleep hours {fmt(1)} cooler.",
                science="Heat raises the night-time heart rate (Okamoto-Mizuno 2012).",
-               short=f"Deep-sleep hours −{fmt(1)}: low {' and '.join(low).replace('HRV balance', 'HRV')}")
+               short=f"Deep-sleep hours −{fmt(1)}: low {' and '.join(low).replace('HRV balance', 'HRV')}",
+               topics=["strain"])
 
     # room: the bedroom's temperature (an optional sensor). A cool room draws heat from the sleeper, a warm one holds
     # it in: the night steps make up 1 °F for every 3 °F outside a comfortable band, at most 3 °F.
@@ -401,12 +405,12 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
             add = min(3, 1 + int((lo_f - room_f) // 3))
             change(["early", "late"], dtemp_f=add, science=science,
                    why=f"The bedroom is cool ({shown}): deep-sleep hours and late night {fmt(add)} warmer.",
-                   short=f"Night +{fmt(add)}: cool bedroom ({shown})")
+                   short=f"Night +{fmt(add)}: cool bedroom ({shown})", topics=["room"])
         elif room_f > hi_f:
             cut = min(3, 1 + int((room_f - hi_f) // 3))
             change(["early", "late"], dtemp_f=-cut, science=science,
                    why=f"The bedroom is warm ({shown}): deep-sleep hours and late night {fmt(cut)} cooler.",
-                   short=f"Night −{fmt(cut)}: warm bedroom ({shown})")
+                   short=f"Night −{fmt(cut)}: warm bedroom ({shown})", topics=["room"])
 
     # ----- caps -----
     shift = deg(MAX_SHIFT_F)
@@ -446,7 +450,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                 "why": (f"The deep-sleep hours run {mins // 60} h {mins % 60:02d} min instead of {old // 60} h"
                         f"{f' {old % 60:02d} min' if old % 60 else ''}: on your Oura nights three quarters of your deep "
                         f"sleep is done about {int(d75) // 60} h {int(d75) % 60:02d} min after you fall asleep."),
-                "science": science, "refs": refs_for(science),
+                "science": science, "refs": refs_for(science), "topics": ["timing"],
                 "short": f"Deep-sleep hours {'shorter' if mins < old else 'longer'}: fits when your deep sleep happens"})
 
     parts = [f"{s['label'].lower()} {s['temp'] - s['normal_temp']:+g}°" for s in steps if s["temp"] != s["normal_temp"]]

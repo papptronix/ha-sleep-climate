@@ -1,0 +1,178 @@
+"""The library of studies behind the night's changes (engine/studies.py), kept up to date from PubMed.
+
+Once a week, in the background: one PubMed search per topic, then the abstracts of the papers not seen before (the
+first time ~230, ~4 MB; later weeks only new papers). Papers about animals, sleep apnea and the like are dropped.
+With an AI Task entity set (the AI note option), each new paper's abstract is boiled down once to one sentence on what
+it found, which every night's note then uses; without one, the abstract's own conclusion is used. The library and when
+each paper was last cited (per sleeper) are saved in .storage/sleep_climate.studies (~100 KB).
+
+The requests carry only the fixed search terms (no data about the sleeper); NCBI's limit of 3 requests a second is
+kept to.
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import logging
+import re
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN
+from .engine import studies
+
+_LOGGER = logging.getLogger(__name__)
+STORE_VERSION = 1
+RETRY = dt.timedelta(hours=12)  # after a failed refresh
+PAUSE_S = 0.4  # between PubMed requests
+FETCH_CHUNK = 200
+GIST_BATCH = 8
+GIST_TIMEOUT_S = 90
+MAX_GIST_CALLS = 40  # per refresh (the first fills ~230 papers in ~30 calls)
+
+GIST_PROMPT = """Below are abstracts of sleep studies, each headed by its PubMed id. For each one, write a single plain \
+sentence (30 words at most) stating what the study found about how temperature, heat, cold, airflow, bedding or \
+waking from a sleep stage affects people's sleep, as a fact from the abstract only (no numbers it doesn't give, no \
+hedging words like "this study"). If a study isn't about that, write "-" for it.
+
+Answer with one line per study, in this form and nothing else:
+<PubMed id>: <sentence or ->
+
+{abstracts}"""
+
+
+class StudyLibrary:
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.studies")
+        self.data: dict[str, Any] = {"fetched": None, "tried": None, "papers": {}, "rejected": [], "cited": {}}
+        self._lock = asyncio.Lock()
+
+    async def async_load(self) -> None:
+        self.data.update(await self._store.async_load() or {})
+
+    def due(self, now: dt.datetime) -> bool:
+        """A PubMed refresh is due: never done or a week old, and not within 12 h of the last try."""
+        tried = dt_util.parse_datetime(self.data["tried"]) if self.data.get("tried") else None
+        if tried and now - tried < RETRY:
+            return False
+        fetched = dt_util.parse_datetime(self.data["fetched"]) if self.data.get("fetched") else None
+        return fetched is None or now - fetched >= dt.timedelta(days=studies.REFRESH_DAYS)
+
+    def needs_gists(self) -> bool:
+        return any(not p.get("gist") for p in self.data["papers"].values())
+
+    # ---------- tonight ----------
+    def pick(self, entry_id: str, changes: list[dict[str, Any]], today: dt.date):
+        library = {"papers": {pid: dict(p, finding=p.get("gist") or p["finding"])
+                              for pid, p in self.data["papers"].items()}}
+        return studies.pick(library, changes, self.data["cited"].get(entry_id) or {}, today)
+
+    async def async_cited(self, entry_id: str, ids: list[str], today: dt.date) -> None:
+        if not ids:
+            return
+        mine = self.data["cited"].setdefault(entry_id, {})
+        mine.update({pid: today.isoformat() for pid in ids})
+        old = (today - dt.timedelta(days=90)).isoformat()
+        self.data["cited"][entry_id] = {k: v for k, v in mine.items() if v >= old}
+        await self._store.async_save(self.data)
+
+    # ---------- refresh ----------
+    async def async_refresh(self, ai_entity: str | None = None) -> None:
+        """Bring the library up to date (when due), then write the missing one-sentence findings (with an AI)."""
+        async with self._lock:
+            now = dt_util.utcnow()
+            if self.due(now):
+                self.data["tried"] = now.isoformat()
+                try:
+                    await self._fetch()
+                    self.data["fetched"] = now.isoformat()
+                except Exception:  # noqa: BLE001 - PubMed down or changed: the library stays as it was
+                    _LOGGER.warning("Couldn't update the studies from PubMed; trying again later", exc_info=True)
+                await self._store.async_save(self.data)
+            if ai_entity and self.needs_gists() and self.hass.services.has_service("ai_task", "generate_data"):
+                await self._gists(ai_entity)
+                await self._store.async_save(self.data)
+
+    async def _get(self, path: str, params: dict[str, str]) -> bytes:
+        session = async_get_clientsession(self.hass)
+        async with asyncio.timeout(60):
+            resp = await session.get(studies.EUTILS + path, params=params)
+            resp.raise_for_status()
+            body = await resp.content.read(20_000_000)
+        await asyncio.sleep(PAUSE_S)
+        return body
+
+    async def _fetch(self) -> None:
+        import json
+
+        ranked: dict[str, list[str]] = {}
+        for topic in studies.TOPICS:
+            ranked[topic] = json.loads(await self._get("esearch.fcgi", studies.search_params(topic)))["esearchresult"]["idlist"]
+        papers = self.data["papers"]
+        known = set(papers) | set(self.data["rejected"])
+        new = sorted({pid for ids in ranked.values() for pid in ids} - known)
+        fetched: dict[str, dict[str, Any]] = {}
+        for k in range(0, len(new), FETCH_CHUNK):
+            xml = await self._get("efetch.fcgi", studies.fetch_params(new[k:k + FETCH_CHUNK]))
+            fetched.update(await self.hass.async_add_executor_job(studies.parse_articles, xml.decode("utf-8", "replace")))
+        rejected = studies.update_library(papers, fetched, ranked)
+        self.data["rejected"] = sorted(set(self.data["rejected"]) | set(rejected))[-2000:]
+        _LOGGER.debug("Studies: %d new, %d set aside; library %d", len(new), len(rejected), len(papers))
+
+    async def _gists(self, ai_entity: str) -> None:
+        """One sentence per paper on what it found, written once by the AI from the abstract."""
+        todo = sorted(pid for pid, p in self.data["papers"].items() if not p.get("gist"))
+        calls = 0
+        for k in range(0, len(todo), FETCH_CHUNK):
+            chunk = todo[k:k + FETCH_CHUNK]
+            try:
+                xml = await self._get("efetch.fcgi", studies.fetch_params(chunk))
+                abstracts = await self.hass.async_add_executor_job(studies.parse_articles, xml.decode("utf-8", "replace"))
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Couldn't fetch abstracts for the study summaries", exc_info=True)
+                return
+            for b in range(0, len(chunk), GIST_BATCH):
+                if calls >= MAX_GIST_CALLS:
+                    return
+                batch = [pid for pid in chunk[b:b + GIST_BATCH] if abstracts.get(pid, {}).get("abstract")]
+                if not batch:
+                    continue
+                text = "\n\n".join(f"PubMed id {pid}: {abstracts[pid]['title']}\n{abstracts[pid]['abstract'][:1500]}"
+                                   for pid in batch)
+                calls += 1
+                try:
+                    async with asyncio.timeout(GIST_TIMEOUT_S):
+                        resp = await self.hass.services.async_call(
+                            "ai_task", "generate_data",
+                            {"task_name": "Sleep Climate study summaries", "entity_id": ai_entity,
+                             "instructions": GIST_PROMPT.format(abstracts=text)},
+                            blocking=True, return_response=True)
+                except Exception:  # noqa: BLE001 - next refresh tries again
+                    _LOGGER.warning("The AI couldn't summarise the studies", exc_info=True)
+                    return
+                data = (resp or {}).get("data") if isinstance(resp, dict) else None
+                for pid, gist in parse_gists(data if isinstance(data, str) else "", batch).items():
+                    if gist == "-":  # not about temperature and sleep after all
+                        self.data["papers"].pop(pid, None)
+                        self.data["rejected"].append(pid)
+                    else:
+                        self.data["papers"][pid]["gist"] = gist
+
+
+_GIST_LINE = re.compile(r"^\W*(?:PubMed id\s*)?(\d{4,9})\W*[:\-–]\s*(.+)$", re.I)
+
+
+def parse_gists(text: str, asked: list[str]) -> dict[str, str]:
+    """The AI's answer -> {pmid: sentence or "-"} for the papers that were asked about."""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        m = _GIST_LINE.match(line.strip())
+        if m and m.group(1) in asked:
+            s = " ".join(m.group(2).split()).strip().strip('"')
+            out[m.group(1)] = "-" if s in ("-", "–", "—") else studies.shorten(s, 260)
+    return out
