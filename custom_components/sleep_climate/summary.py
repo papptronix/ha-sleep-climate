@@ -47,8 +47,9 @@ def prompt(name: str, run: dict[str, Any], unit: str, language: str) -> str:
                      f"[{normal}{unit}{nfan}]")
     normal_end = run["normal_schedule"][-1]["end"] if run.get("normal_schedule") else run["end"]
     reasons = [f"- {c.get('why') or c.get('short')}" for c in run.get("changes") or []]
-    if not run.get("plan_used"):
-        reasons = ["- none: no recent Oura data, so the normal program runs"]
+    if not run.get("plan_used"):  # a lie-in is still said (it's about the start time, not the Oura data)
+        reasons = ["- none: no recent Oura data, so the normal program runs"] + [
+            f"- {c['why']}" for c in run.get("changes") or [] if c.get("key") == "lie_in"]
     found = run.get("studies") or []
     cited = (("Studies (number, who, what kind, what it found):\n" + prompt_lines(found)) if found
              else "No studies tonight: don't cite any.")

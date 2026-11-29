@@ -169,7 +169,9 @@ Weekdays and weekends each have a rule:
 | **A fixed time** | always at that time |
 
 Starting more than 15 hours before the next wake-up (a nap, or a night shift) runs your usual time in bed from the
-start.
+start. So does starting less than an hour before it (a lie-in): started at 7:50 AM with an 8:00 AM wake-up, the
+program runs its usual time in bed from 7:50, and the pop-up and the AI note say so; tap the tile again to end it
+sooner.
 
 ## What changes, and why
 

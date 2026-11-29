@@ -53,6 +53,19 @@ def _ampm(t: dt.datetime) -> str:
     return t.strftime("%I:%M %p").lstrip("0")
 
 
+def lie_in_change(now: dt.datetime, end: dt.datetime, wake: dt.datetime | None) -> dict[str, Any]:
+    """Why a run started just before the morning's wake-up lasts the usual time in bed instead."""
+    mins = round((end - now).total_seconds() / 60)
+    length = f"{mins // 60} h {mins % 60:02d} min" if mins % 60 else f"{mins // 60} h"
+    before = (f"{max(1, round((wake - now).total_seconds() / 60))} min before your {_ampm(wake)} wake-up"
+              if wake else "just before your wake-up")
+    return {"key": "lie_in", "steps": [], "temp": 0, "fan": 0, "minutes": 0, "topics": [], "refs": [],
+            "short": f"A lie-in: started {before}, so your usual {length} in bed, until {_ampm(end)}",
+            "why": (f"Started at {_ampm(now)}, {before}: too little time for a night, so your program runs over your "
+                    f"usual {length} in bed instead, until {_ampm(end)}. Tap the tile again to end it sooner."),
+            "science": ""}
+
+
 class NightRunner:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, device: ClimateBed, coordinator: PlanCoordinator) -> None:
         self.hass = hass
@@ -115,12 +128,15 @@ class NightRunner:
         steps = plan["steps"] if fresh else normal
         end, kind = program.resolve_end(mornings, now, length)
         normal_end, _ = program.resolve_end(fallback, now, length)
-        if kind == "day":
-            # A daytime start (a nap, a night shift) runs the sleeper's usual time in bed; "normal" compares like
-            # with like: the same length, so only real differences (temperature, fan) show.
+        if kind in ("day", "lie_in"):
+            # A daytime start (a nap, a night shift) or a lie-in (started less than an hour before the morning's
+            # wake-up) runs the sleeper's usual time in bed; "normal" compares like with like: the same length, so only
+            # real differences (temperature, fan) show.
             normal_end = end
         summary = plan["summary"] if fresh else "Normal (no fresh Oura plan)"
-        if abs((end - normal_end).total_seconds()) > 60:
+        if kind == "lie_in":
+            summary += f" · lie-in until {_ampm(end)}"
+        elif abs((end - normal_end).total_seconds()) > 60:
             summary += f" · until {_ampm(end)}"
         changes = list(plan["changes"]) if fresh else []
         ch = (mornings.get(kind) or {}).get("change") if fresh else None
@@ -131,6 +147,8 @@ class NightRunner:
         found, numbers = self._studies().pick(self.entry.entry_id, changes, now.date())
         changes = [dict(c, refs=[{"t": found[n - 1]["t"], "u": found[n - 1]["u"]} for n in nums] or c.get("refs") or [])
                    for c, nums in zip(changes, numbers[:len(changes)], strict=True)]
+        if kind == "lie_in":  # said in the pop-up and the AI note (no studies: it's about the clock, not the climate)
+            changes.append(lie_in_change(now, end, program.morning_end(mornings, now, length, ahead_min=0)[0]))
         return {
             "started": now.isoformat(),
             "end": end.isoformat(),

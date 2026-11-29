@@ -497,6 +497,32 @@ async def test_daytime_start_compares_same_length(hass: HomeAssistant, entry, fr
     assert data["normal_schedule"][-1]["end"] == data["schedule"][-1]["end"] == data["end"]
 
 
+async def test_lie_in_start(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    """Started 10 min before the weekend's 8:00 wake-up (a tap at 7:50, 2026-11-29): not a 10-minute wake step but
+    the whole program over the usual time in bed, said in the changes and the AI's instructions."""
+    from custom_components.sleep_climate import summary
+
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    events = []
+    hass.bus.async_listen("sleep_climate_started", events.append)
+    freezer.move_to(dt.datetime(2026, 11, 21, 7, 50, tzinfo=dt.timezone(dt.timedelta(hours=-8))))  # Saturday
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done()
+    data = events[-1].data
+    started = dt.datetime(2026, 11, 21, 7, 50, tzinfo=dt.timezone(dt.timedelta(hours=-8)))
+    end = dt.datetime.fromisoformat(data["end"])
+    assert data["kind"] == "lie_in"
+    assert end - started >= dt.timedelta(hours=6)
+    assert data["schedule"][0]["key"] == "warmup" and data["schedule"][-1]["key"] == "wake"
+    assert data["normal_schedule"][-1]["end"] == data["schedule"][-1]["end"] == data["end"]
+    lie = [c for c in data["changes"] if c.get("key") == "lie_in"]
+    assert lie and "10 min before your 8:00 AM wake-up" in lie[0]["short"] and not lie[0]["refs"]
+    run = {**data, "plan_used": False}
+    assert "too little time for a night" in summary.prompt("Alex", run, "°F", "English")
+
+
 async def test_oura_history_saved(hass: HomeAssistant, entry, aioclient_mock: AiohttpClientMocker,
                                   freezer: FrozenDateTimeFactory, hass_storage) -> None:
     """Two years of nights are read once and saved; after a restart only the recent nights are read."""

@@ -32,6 +32,9 @@ LABELS = {
 # late night, deep-sleep hours, ease-down, before waking, warm-up, wake.
 SHRINK_ORDER = (3, 2, 1, 4, 0, 5)
 DAYTIME_START_MIN = 15 * 60  # the next wake-up more than 15 h away: a daytime start (nap, night shift)
+# Less than this before the morning's wake-up: a lie-in, the usual time in bed from the start (a tap at 7:50 AM with an
+# 8:00 AM wake-up ran only the 10-minute wake step, which looked like a flat 100°F program).
+SHORT_NIGHT_MIN = 60
 
 # Presets, in °F. temp is the target; fan a percentage or None (no fan); minutes None = fills the night.
 PRESETS: dict[str, list[dict[str, Any]]] = {
@@ -115,19 +118,19 @@ def _at(day: dt.datetime, hhmm: str) -> dt.datetime:
     return day.replace(hour=h, minute=m, second=0, microsecond=0)
 
 
-def resolve_end(mornings: dict[str, Any] | None, now: dt.datetime, default_minutes: int,
-                default_wake: str | None = None) -> tuple[dt.datetime, str]:
-    """When tonight's program ends, and which kind of morning it is ("weekday", "weekend" or "day").
+def morning_end(mornings: dict[str, Any] | None, now: dt.datetime, default_minutes: int,
+                default_wake: str | None = None, ahead_min: int = 5) -> tuple[dt.datetime | None, str]:
+    """The next morning's wake-up and its kind ("weekday" / "weekend"), or (None, "") if none in 3 days.
 
-    The first morning (today, tomorrow, the day after) whose end is 5+ minutes away, by that day's own rule:
+    The first morning (today, tomorrow, the day after) whose end is `ahead_min`+ minutes away (5: a run needs a little
+    time; 0: any wake-up still ahead), by that day's own rule:
       {"wake": "HH:MM"}                      a clock time
       {"minutes": n}                          n minutes from the start
       {"wake":, "sleep_min":, "latency":,
        "earliest":, "latest":}                sleep_min after you'd fall asleep, kept in [earliest, latest]
     No plan (mornings None): `default_wake` if given, else `default_minutes` from the start.
-    An end more than 15 h away is a daytime start: mornings["day"]["minutes"] (else default_minutes) from now.
     `now` must be timezone-aware local time."""
-    soon = now + dt.timedelta(minutes=5)
+    soon = now + dt.timedelta(minutes=ahead_min)
     end, kind = None, ""
     for d in (0, 1, 2):
         day = now + dt.timedelta(days=d)
@@ -150,10 +153,23 @@ def resolve_end(mornings: dict[str, Any] | None, now: dt.datetime, default_minut
         if t > soon:
             end, kind = t, k
             break
-    if end is None or end > now + dt.timedelta(minutes=DAYTIME_START_MIN):
-        day_min = ((mornings or {}).get("day") or {}).get("minutes") or default_minutes
-        end, kind = now + dt.timedelta(minutes=int(day_min)), "day"
     return end, kind
+
+
+def resolve_end(mornings: dict[str, Any] | None, now: dt.datetime, default_minutes: int,
+                default_wake: str | None = None) -> tuple[dt.datetime, str]:
+    """When tonight's program ends, and which kind of night it is: "weekday" or "weekend" (it ends at that morning's
+    wake-up, morning_end), "day" (the wake-up is more than 15 h away: a daytime start) or "lie_in" (it's less than an
+    hour away: started at 7:50 for an 8:00 wake-up, say). "day" and "lie_in" run mornings["day"]["minutes"] (the usual
+    time in bed; else default_minutes) from now."""
+    end, kind = morning_end(mornings, now, default_minutes, default_wake)
+    # Any wake-up still ahead, even in the next 5 minutes (which the run itself skips to the next morning).
+    near, _ = morning_end(mornings, now, default_minutes, default_wake, ahead_min=0)
+    lie_in = near is not None and near < now + dt.timedelta(minutes=SHORT_NIGHT_MIN)
+    if end is not None and not lie_in and end <= now + dt.timedelta(minutes=DAYTIME_START_MIN):
+        return end, kind
+    day_min = ((mornings or {}).get("day") or {}).get("minutes") or default_minutes
+    return now + dt.timedelta(minutes=int(day_min)), ("lie_in" if lie_in else "day")
 
 
 def fallback_mornings(rules: dict[str, Any] | None, length: int) -> dict[str, Any]:

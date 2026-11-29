@@ -52,7 +52,11 @@ MORNINGS = {"weekday": {"wake": "06:45"}, "weekend": WEEKEND, "day": {"minutes":
     (at(2026, 11, 13, 23, 50), at(2026, 11, 14, 7, 35), "weekend"),  # Fri 11:50 PM -> 7:35
     (at(2026, 11, 14, 0, 40), at(2026, 11, 14, 8, 0), "weekend"),    # Sat 0:40 AM -> 8:00 (latest)
     (at(2026, 11, 15, 22, 0), at(2026, 11, 16, 6, 45), "weekday"),   # Sun night -> Mon 6:45
-    (at(2026, 11, 13, 6, 27), at(2026, 11, 13, 6, 45), "weekday"),   # Fri 6:27 AM -> Fri's own 6:45
+    (at(2026, 11, 13, 5, 40), at(2026, 11, 13, 6, 45), "weekday"),   # Fri 5:40 AM -> Fri's own 6:45 (65 min)
+    (at(2026, 11, 13, 6, 27), at(2026, 11, 13, 15, 7), "lie_in"),    # Fri 6:27 AM: 18 min to 6:45 -> usual time in bed
+    (at(2026, 11, 14, 7, 0), at(2026, 11, 14, 8, 0), "weekend"),     # Sat 7:00 AM: an hour to 8:00 is still a night
+    (at(2026, 11, 14, 7, 10), at(2026, 11, 14, 15, 50), "lie_in"),   # Sat 7:10 AM: 50 min to 8:00 -> a lie-in
+    (at(2026, 11, 14, 7, 57), at(2026, 11, 14, 16, 37), "lie_in"),   # Sat 7:57 AM: inside the last 5 min
     (at(2026, 11, 13, 13, 0), at(2026, 11, 13, 21, 40), "day"),      # a daytime start: usual time in bed
 ])
 def test_resolve_end(now, end, kind):
