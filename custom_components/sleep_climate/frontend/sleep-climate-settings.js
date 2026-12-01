@@ -25,8 +25,8 @@ const PHASES = [["warmup", "1 · Warm-up", "A short burst when you get into bed.
   ["late", "4 · Late night", "The rest of the night: it runs until the next phase, so you wake on time."],
   ["prewake", "5 · Before waking", "Warming toward getting up."], ["wake", "6 · Wake", "A short burst at your wake-up time, then off."]];
 const SOURCES = { recommended: "Recommended, from sleep research", mine: "Your biorhythm", ai: "AI biorhythm" };
-const RULES = { best: "Best: the time that most often finds you in light sleep", usual: "Usual: your usual Oura wake time",
-  sleep_target: "Sleep target: enough sleep, kept in a window", fixed: "Fixed time" };
+const RULES = { best: "Best (light sleep, in a window)", usual: "Usual Oura wake time",
+  sleep_target: "Sleep target (in a window)", fixed: "Fixed time" };
 const RULE_SHORT = { best: "best", usual: "usual", sleep_target: "sleep target", fixed: "fixed" };
 const PAGES = {
   program: ["Night program", S_MDI.program], mornings: ["Mornings", S_MDI.mornings], limits: ["Limits", S_MDI.limits],
@@ -279,16 +279,16 @@ class SleepClimateSettings extends HTMLElement {
     if (v === "program") {
       const src = { ...SOURCES };
       if (!this._s.ai_tasks.length) delete src.ai;
-      return { schema: [{ name: "source", selector: { select: { options: opts(src), mode: "list" } } }],
+      return { schema: [{ name: "source", required: true, selector: { select: { options: opts(src), mode: "list" } } }],
         data: { source: c.source }, labels: { source: "Night program" } };
     }
     if (v === "biorhythm") {
       const by = Object.fromEntries((c.program || []).map((s) => [s.key, s]));
       const schema = PHASES.map(([key, title, help]) => ({
         type: "expandable", name: key, title, description: help, expanded: true, flatten: false,
-        schema: [{ name: "temp", selector: num(tlo, thi, tst, u) },
-          ...(fan ? [{ name: "fan", selector: num(0, 100, 5, "%") }] : []),
-          ...(key === "late" ? [] : [{ name: "minutes", selector: num(0, 600, 1, "min") }])] }));
+        schema: [{ name: "temp", required: true, selector: num(tlo, thi, tst, u) },
+          ...(fan ? [{ name: "fan", required: true, selector: num(0, 100, 5, "%") }] : []),
+          ...(key === "late" ? [] : [{ name: "minutes", required: true, selector: num(0, 600, 1, "min") }])] }));
       const data = Object.fromEntries(PHASES.map(([key]) => {
         const s = by[key] || {};
         return [key, { temp: s.temp, ...(fan ? { fan: s.fan ?? 35 } : {}), ...(key === "late" ? {} : { minutes: s.minutes ?? 0 }) }];
@@ -299,15 +299,15 @@ class SleepClimateSettings extends HTMLElement {
       const schema = [], data = {}, labels = {};
       for (const [k, label] of [["weekday", "Weekdays"], ["weekend", "Weekends"]]) {
         const r = (c.mornings || {})[k] || { type: "usual" };
-        schema.push({ name: `${k}_rule`, selector: { select: { options: opts(RULES), mode: "dropdown" } } });
+        schema.push({ name: `${k}_rule`, required: true, selector: { select: { options: opts(RULES), mode: "dropdown" } } });
         labels[`${k}_rule`] = label;
         data[`${k}_rule`] = r.type;
         if (r.type === "fixed") {
-          schema.push({ name: `${k}_time`, selector: { time: {} } });
+          schema.push({ name: `${k}_time`, selector: { time: { no_second: true } }, required: true });
           labels[`${k}_time`] = `${label}: wake-up time`;
           data[`${k}_time`] = r.time ? `${r.time}:00` : "07:00:00";
         } else if (r.type !== "usual") {
-          schema.push({ name: `${k}_earliest`, selector: { time: {} } }, { name: `${k}_latest`, selector: { time: {} } });
+          schema.push({ name: `${k}_earliest`, selector: { time: { no_second: true } }, required: true }, { name: `${k}_latest`, selector: { time: { no_second: true } }, required: true });
           labels[`${k}_earliest`] = `${label}: earliest`;
           labels[`${k}_latest`] = `${label}: latest`;
           data[`${k}_earliest`] = r.earliest ? `${r.earliest}:00` : "06:00:00";
@@ -318,10 +318,11 @@ class SleepClimateSettings extends HTMLElement {
     }
     if (v === "limits") {
       const schema = [
-        { name: "length", selector: num(240, 720, 5, "min") },
+        { name: "length", required: true, selector: num(240, 720, 5, "min") },
         { name: "temp_min", selector: num(tlo, thi, tst, u) },
         { name: "temp_max", selector: num(tlo, thi, tst, u) },
-        ...(fan ? [{ name: "fan_min", selector: num(0, 100, 5, "%") }, { name: "fan_max", selector: num(0, 100, 5, "%") }] : []),
+        ...(fan ? [{ name: "fan_min", required: true, selector: num(0, 100, 5, "%") },
+          { name: "fan_max", required: true, selector: num(0, 100, 5, "%") }] : []),
         { name: "room_sensor", selector: { entity: { domain: "sensor", device_class: "temperature" } } },
       ];
       const data = { length: c.length, temp_min: c.temp_min ?? undefined, temp_max: c.temp_max ?? undefined, room_sensor: c.room_sensor || undefined,
@@ -331,7 +332,7 @@ class SleepClimateSettings extends HTMLElement {
     }
     const schema = [
       { name: "popup", selector: { boolean: {} } },
-      { name: "popup_to", selector: { select: { options: [
+      { name: "popup_to", required: true, selector: { select: { options: [
         { value: "starter", label: "The person who started it (everyone, when an automation or voice assistant starts it)" },
         { value: "people", label: "The person who started it; for automations and voice assistants, the people below" }], mode: "list" } } },
       ...(c.popup_to === "people" ? [{ name: "popup_people", selector: { entity: { domain: "person", multiple: true } } }] : []),
