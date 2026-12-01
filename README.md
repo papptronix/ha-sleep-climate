@@ -16,6 +16,7 @@
 
 ## Why Sleep Climate
 
+- ⚡ **Set up in minutes.** Install, sign in to Oura, pick your bed: a research-based program is ready to go.
 - 🌙 **One tap at bedtime.** Your whole night runs itself: warm-up, ease-down, deep sleep, late night, wake-up.
 - 💍 **Tuned by your ring.** Last night's Oura data adjusts tonight: warmer after restless nights, cooler when deep sleep runs short.
 - ⏰ **Wakes you at the right moment.** It ends at your alarm, or at the time your Oura history says you wake easiest.
@@ -28,8 +29,9 @@
 
 ## How it works
 
-You set a normal program once: a warm-up, an ease-down while you fall asleep, the deep-sleep hours, the late night,
-a warm-up before waking and a short wake burst. Each evening Sleep Climate compares your recent Oura nights with your
+Each night has six phases: a warm-up, an ease-down while you fall asleep, the deep-sleep hours, the late night, a
+warm-up before waking and a short wake burst. They come from the recommended program (built from sleep research),
+your bed's own program, or the AI biorhythm. Each evening Sleep Climate compares your recent Oura nights with your
 own baseline (the last 60 nights) and makes a few small, capped changes. Each change comes from a published study on
 temperature and sleep. The program always ends at your wake-up time, which can also come from your Oura history.
 
@@ -44,24 +46,21 @@ temperature and sleep. The program always ends at your wake-up time, which can a
 
 New adapters are small: see [Adding a device](#adding-a-device).
 
-## Install
+## Install (about 5 minutes)
 
-1. In HACS, search for **Sleep Climate** and install it, then restart Home Assistant.
-   If it doesn't show up in the search yet, add `https://github.com/papptronix/ha-sleep-climate` as a custom
-   repository (HACS menu → **Custom repositories**, type **Integration**) and install it from there.
-2. Create an Oura application at [developer.ouraring.com](https://developer.ouraring.com/applications). Set its
-   redirect URI to `https://my.home-assistant.io/redirect/oauth`. An app you already made for another Oura
-   integration works too.
-3. In Home Assistant, go to **Settings → Devices & services → Add integration → Sleep Climate**. Enter the app's
-   client ID and secret, then sign in to Oura.
-4. Pick whose side of the bed it is, the bed's `climate` entity, a starting program, and how mornings end.
-5. Enter your **normal program**: what you run on an ordinary night, without any changes. On a BedJet that is the
-   biorhythm you usually use; copy its steps from the BedJet app. Each phase has a temperature, a fan speed (beds with a
-   fan) and a length. The late night has no length: it runs until the program has to wake you.
-6. Add your **Night program button** to a dashboard: see [Using it](#using-it-one-button).
+1. **Get it.** [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=papptronix&repository=ha-sleep-climate&category=integration)
+   or search for **Sleep Climate** in HACS (Settings → Marketplace in Home Assistant 2026.11 and later). Download it,
+   then restart Home Assistant.
+2. **Make an Oura app** (once). At [developer.ouraring.com/applications](https://developer.ouraring.com/applications),
+   create an application with the redirect URI `https://my.home-assistant.io/redirect/oauth` (any name and website).
+   Keep its client ID and secret. An app you made for another Oura integration works too.
+3. **Add it.** [![Add integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=sleep_climate)
+   Paste the client ID and secret, sign in to Oura, then pick your name, your bed and when you wake up. That's it: the
+   **Recommended** program (from sleep research, for your kind of bed) is ready. Prefer your bed's own program? Choose
+   **My own** and enter its steps.
+4. **Add the button** to a dashboard: see [Using it](#using-it-one-button).
 
-Each Oura account is one sleeper. For two people, add the integration twice, each with their own Oura sign-in and
-their own side of the bed.
+A second sleeper: add the integration again and sign in with their Oura account, for their side of the bed.
 
 ## Using it: one button
 
@@ -86,7 +85,7 @@ icon_hold_action:
    against your normal program, what changes and why (written by AI if you pick one in the settings), the studies
    behind it, and tonight's steps. Tap OK and go to sleep.
 2. **Press and hold it** for the bed's controls: temperature − / +, fan − / + (or the bed's own fan modes), its modes
-   and presets (a BedJet shows Turbo, not its saved biorhythms), and off. During a program a change holds for the step
+   and presets (the bed's own presets, such as Turbo), and off. During a program a change holds for the step
    running now, and the sheet says when the program takes over again; **Back to plan** sets the step as planned. The
    sheet opens while your finger is still down, so a long press never comes out as a tap.
 3. **Tap it again** to end the program early (the bed switches off). A second tap within 3 seconds of starting is
@@ -143,8 +142,9 @@ settings (admins). Any card can open the controls sheet with
 ### Settings
 
 **Settings → Devices & services → Sleep Climate → Configure:**
-- **Night program:** your biorhythm (your unmodified program, phase by phase, fine-tuned each night from Oura) or the
-  AI biorhythm (a fully custom night from your Oura data; greyed out until an AI task is set up).
+- **Night program:** the recommended program (from sleep research), your biorhythm (your bed's usual program, phase
+  by phase), or the AI biorhythm (a fully custom night from your Oura data; offered once an AI task is set up). The
+  first two are fine-tuned each night from Oura.
 - **Mornings:** how weekdays and weekends end (below).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, and
   an optional bedroom temperature sensor.
@@ -204,6 +204,22 @@ Starting more than 15 hours before the next wake-up (a nap, or a night shift) ru
 start. So does starting less than an hour before it (a lie-in): started at 7:50 AM with an 8:00 AM wake-up, the
 program runs its usual time in bed from 7:50, and the pop-up and the AI note say so; tap the tile again to end it
 sooner.
+
+## The recommended program
+
+What runs when you haven't entered your own program or chosen the AI biorhythm. Beds that blow air (a BedJet and
+similar) get the heated-air version; pads and covers that cool (Sleepme, Eight Sleep) get the cooled version.
+
+| Phase | Heated air | Cooled pad | Why |
+|---|---|---|---|
+| Warm-up | 100 °F, fan 50%, 7 min | 68 °F, 20 min | Warm skin, hands and feet first speed falling asleep (Kräuchi 1999; Raymann 2005; Haghayegh 2019) |
+| Ease down | 90 °F, 45 min | 70 °F, 45 min | A little warmth while you fall asleep, easing toward neutral (Raymann 2005) |
+| Deep-sleep hours | 80 °F, 3 h | 64 °F, 3 h | Near neutral, never hot: heat cuts deep sleep; moving air helps (Haskell 1981; Okamoto-Mizuno 2012; Tsuzuki 2008) |
+| Late night | 80 °F, until before waking | 67 °F | Never cold: the body barely regulates its temperature in REM (Haskell 1981); warmed after restless nights (Raymann 2008) |
+| Before waking | 83 °F, 30 min | 72 °F, 30 min | Warming toward getting up, out of lighter sleep (Tassi & Muzet 2000) |
+| Wake | 100 °F, fan 50%, 10 min | 80 °F, 10 min | A short warm burst at your wake-up time (Hilditch & McHill 2019) |
+
+In °C the same values are converted. Every night it is fine-tuned from your Oura data like any other program.
 
 ## What changes, and why
 

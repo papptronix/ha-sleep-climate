@@ -18,6 +18,7 @@ CONF_NAME: Final = "name"
 CONF_CLIMATE: Final = "climate_entity"
 CONF_PRESET: Final = "preset"
 CONF_PROGRAM: Final = "program"
+CONF_PROGRAM_SOURCE: Final = "program_source"  # "recommended" (a PRESET, from the studies) or "mine" (your biorhythm)
 CONF_MORNINGS: Final = "mornings"
 CONF_HVAC_MODE: Final = "hvac_mode"
 CONF_TEMP_MIN: Final = "temp_min"

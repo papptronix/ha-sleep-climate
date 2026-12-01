@@ -40,6 +40,7 @@ from .const import (
     CONF_POPUP_PEOPLE,
     CONF_POPUP_TO,
     CONF_PRESET,
+    CONF_PROGRAM_SOURCE,
     CONF_PROGRAM,
     CONF_ROOM_SENSOR,
     CONF_TEMP_MAX,
@@ -96,6 +97,16 @@ def _program(user: dict[str, Any], has_fan: bool) -> list[dict[str, Any]]:
     return program.validate(steps)
 
 
+def _recommended(hass: HomeAssistant, entity_id: str) -> str:
+    """The recommended program (engine/program.py PRESETS) that fits the bed: heated air for beds that blow air (they
+    have a fan), a cooled pad or cover for beds without one that can cool, else heated air."""
+    if device_for(hass, entity_id).has_fan:
+        return "warm_air"
+    st = hass.states.get(entity_id)
+    modes = (st.attributes.get(ATTR_HVAC_MODES) if st else None) or []
+    return "cool_pad" if any(m in modes for m in ("cool", "heat_cool", "auto")) else "warm_air"
+
+
 def _has_fan(hass: HomeAssistant, entity_id: str, steps: list[dict[str, Any]] | None = None) -> bool:
     """Whether to ask for fan speeds: the device has a fan, or (while it can't be reached) the program already has
     them."""
@@ -139,6 +150,9 @@ def _check_mornings(user: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
+SOURCE = "source"  # the night program choice: "recommended", "mine" (your biorhythm), "ai" (CONF_AI_PROGRAM)
+
+
 class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, domain=DOMAIN):
     DOMAIN = DOMAIN
     VERSION = 1
@@ -178,9 +192,13 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
             if not errors:
                 entity = user_input[CONF_CLIMATE]
                 unit = self.hass.config.units.temperature_unit
+                kind = _recommended(self.hass, entity)
+                choice = user_input.get(SOURCE) or "recommended"
                 options = {
                     CONF_CLIMATE: entity,
-                    CONF_PROGRAM: program.preset(user_input[CONF_PRESET], unit),
+                    CONF_PRESET: kind,
+                    CONF_PROGRAM_SOURCE: choice,
+                    CONF_PROGRAM: program.preset(kind, unit),
                     CONF_MORNINGS: _mornings(user_input),
                     CONF_LENGTH: DEFAULT_LENGTH,
                     CONF_FAN_MIN: DEFAULT_FAN_RANGE[0],
@@ -192,19 +210,21 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
                     else preferred_hvac_mode(list((state.attributes.get(ATTR_HVAC_MODES) if state else None) or []))
                 )
                 self._title, self._options = user_input[CONF_NAME], options
+                if choice == "recommended":  # ready: the research-based program, changeable any time
+                    return self.async_create_entry(title=self._title, data=self._oauth, options=options)
                 return await self.async_step_program()
         schema = {
             vol.Required(CONF_NAME): TextSelector(),
             vol.Required(CONF_CLIMATE): EntitySelector(EntitySelectorConfig(domain=CLIMATE_DOMAIN)),
-            vol.Required(CONF_PRESET, default="warm_air"): SelectSelector(
-                SelectSelectorConfig(options=list(program.PRESETS), translation_key="preset")),
+            vol.Required(SOURCE, default="recommended"): SelectSelector(SelectSelectorConfig(
+                options=["recommended", "mine"], translation_key="start_program", mode=SelectSelectorMode.LIST)),
             **_mornings_schema(None),
         }
         return self.async_show_form(step_id="bed", data_schema=vol.Schema(schema), errors=errors)
 
     async def async_step_program(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The sleeper's normal program, unchanged: what they run on an ordinary night (on a BedJet, their usual
-        biorhythm). Starts from the preset picked in the last step."""
+        """The sleeper's own program, unchanged: what their bed runs on an ordinary night (a BedJet biorhythm, a
+        Sleepme schedule, ...). Starts from the recommended program."""
         o = self._options
         unit = self.hass.config.units.temperature_unit
         has_fan = _has_fan(self.hass, o[CONF_CLIMATE])
@@ -253,9 +273,6 @@ class _TokenSession:
         return await self._http.request(method, url, headers=headers, **kwargs)
 
 
-SOURCE = "source"  # the program page's choice: "mine" (your biorhythm) or "ai" (CONF_AI_PROGRAM)
-
-
 class OptionsFlow(OptionsFlowWithReload):
     """Settings: the normal program, how mornings end, limits, AI and pop-up.
 
@@ -282,13 +299,40 @@ class OptionsFlow(OptionsFlowWithReload):
         return await self.async_step_init()
 
     async def async_step_program(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The night program: your biorhythm (the steps below, fine-tuned each night from Oura) or the AI biorhythm
-        (a whole night designed by the AI from your Oura data; your biorhythm is its fallback and comparison).
-        Without any AI task in Home Assistant the choice is greyed out, with a note."""
+        """The night program, one choice: the recommended program (from the studies), your own biorhythm (the next
+        page), or the AI biorhythm (a whole night designed by the AI from your Oura data; offered once an AI task is
+        set up). The first two are fine-tuned each night from Oura; the program in use is the AI's fallback."""
+        o = self._o
+        ai_tasks = sorted(self.hass.states.async_entity_ids("ai_task"))
+        if user_input is not None:
+            src = user_input.get(SOURCE)
+            if src == "mine":
+                return await self.async_step_biorhythm()
+            if src == "recommended":
+                kind = o.get(CONF_PRESET) or _recommended(self.hass, o[CONF_CLIMATE])
+                return await self._save(**{
+                    CONF_PROGRAM: program.preset(kind, self.hass.config.units.temperature_unit), CONF_PRESET: kind,
+                    CONF_PROGRAM_SOURCE: "recommended", CONF_AI_PROGRAM: False})
+            if src == "ai" and ai_tasks:
+                changes: dict[str, Any] = {CONF_AI_PROGRAM: True}
+                if o.get(CONF_AI_TASK) not in ai_tasks:
+                    changes[CONF_AI_TASK] = ai_tasks[0]  # the AI task there is (changeable under Pop-up and AI)
+                return await self._save(**changes)
+        current = "ai" if o.get(CONF_AI_PROGRAM) and ai_tasks else (o.get(CONF_PROGRAM_SOURCE) or "mine")
+        schema = {vol.Required(SOURCE, default=current): SelectSelector(SelectSelectorConfig(
+            options=["recommended", "mine", *(["ai"] if ai_tasks else [])], translation_key=SOURCE,
+            mode=SelectSelectorMode.LIST))}
+        return self.async_show_form(
+            step_id="program", data_schema=vol.Schema(schema),
+            description_placeholders={"name": self.config_entry.title, "ai_state": "" if ai_tasks else (
+                "\n\nThe AI biorhythm appears here once an AI is set up in Home Assistant: add an AI provider with an "
+                "AI task (OpenAI, Anthropic, Google Gemini, Ollama, ...) under Settings > Devices & services.")})
+
+    async def async_step_biorhythm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Your own biorhythm, phase by phase: what your bed runs on an ordinary night."""
         o = self._o
         unit = self.hass.config.units.temperature_unit
         has_fan = _has_fan(self.hass, o[CONF_CLIMATE], o[CONF_PROGRAM])
-        ai_tasks = sorted(self.hass.states.async_entity_ids("ai_task"))
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
@@ -296,20 +340,10 @@ class OptionsFlow(OptionsFlowWithReload):
             except ValueError:
                 errors["base"] = "program"
             else:
-                ai = user_input.get(SOURCE) == "ai" and bool(ai_tasks)
-                changes: dict[str, Any] = {CONF_PROGRAM: steps, CONF_AI_PROGRAM: ai}
-                if ai and o.get(CONF_AI_TASK) not in ai_tasks:
-                    changes[CONF_AI_TASK] = ai_tasks[0]  # the AI task there is (changeable under AI and pop-up)
-                return await self._save(**changes)
-        source = "ai" if o.get(CONF_AI_PROGRAM) and ai_tasks else "mine"
-        schema = {vol.Required(SOURCE, default=source): SelectSelector(SelectSelectorConfig(
-            options=["mine", "ai"], translation_key=SOURCE, mode=SelectSelectorMode.LIST, read_only=not ai_tasks)),
-            **_program_schema(o[CONF_PROGRAM], unit, has_fan)}
+                return await self._save(**{CONF_PROGRAM: steps, CONF_PROGRAM_SOURCE: "mine", CONF_AI_PROGRAM: False})
         return self.async_show_form(
-            step_id="program", data_schema=vol.Schema(schema), errors=errors,
-            description_placeholders={"name": self.config_entry.title, "ai_state": "" if ai_tasks else (
-                "The AI biorhythm is greyed out: no AI is set up in Home Assistant yet. Add an AI provider with an AI "
-                "task (OpenAI, Anthropic, Google Gemini, Ollama, ...) under Settings > Devices & services.\n\n")})
+            step_id="biorhythm", data_schema=vol.Schema(_program_schema(o[CONF_PROGRAM], unit, has_fan)),
+            errors=errors, description_placeholders={"name": self.config_entry.title})
 
     async def async_step_mornings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         o = self._o

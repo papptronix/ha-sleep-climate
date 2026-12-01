@@ -9,17 +9,17 @@
       },
       "bed": {
         "title": "The bed",
-        "description": "Whose side of the bed this is, the device that heats or cools it, and when mornings end. You enter your normal program next.\n\nMorning rules: **best** = the time in the window that most often finds you in light sleep (from your Oura history); **usual** = your usual Oura wake time; **sleep_target** = enough sleep that your nights show little deep sleep and REM, kept in the window; **fixed** = always the latest time.",
+        "description": "Whose side of the bed this is, the device that heats or cools it, and when mornings end.\n\nNight program: **Recommended** is a program built from sleep research for your kind of bed, ready now. Choose **My own** to enter what your bed usually runs. You can change it, or switch to the AI biorhythm, any time in the settings.\n\nMorning rules: **best** = the time in the window that most often finds you in light sleep (from your Oura history); **usual** = your usual Oura wake time; **sleep_target** = enough sleep that your nights show little deep sleep and REM, kept in the window; **fixed** = always the latest time.",
         "data": {
           "name": "Name",
           "climate_entity": "Bed heater or cooler",
-          "preset": "Starting values for the program",
           "weekday_rule": "Weekday mornings",
           "weekday_earliest": "Weekday window: earliest",
           "weekday_latest": "Weekday window: latest (or the fixed time)",
           "weekend_rule": "Weekend mornings",
           "weekend_earliest": "Weekend window: earliest",
-          "weekend_latest": "Weekend window: latest (or the fixed time)"
+          "weekend_latest": "Weekend window: latest (or the fixed time)",
+          "source": "Night program"
         }
       },
       "reauth_confirm": {
@@ -27,8 +27,8 @@
         "description": "The Oura sign-in has expired or was revoked."
       },
       "program": {
-        "title": "{name}'s normal program",
-        "description": "Enter the program you normally run, without any changes: your own unmodified routine (on a BedJet, the steps of the biorhythm you usually use, from the BedJet app). Each night Sleep Climate makes a few small, capped changes from this, based on your Oura data.\n\nSet a phase to 0 minutes to skip it.",
+        "title": "{name}'s biorhythm",
+        "description": "Enter what your bed runs on an ordinary night, without any changes: your own routine (if your bed's app has a saved program, such as a biorhythm or a schedule, copy its steps). Each night Sleep Climate makes a few small, capped changes from this, based on your Oura data.\n\nSet a phase to 0 minutes to skip it.",
         "sections": {
           "warmup": {
             "name": "1 · Warm-up",
@@ -122,7 +122,51 @@
       },
       "program": {
         "title": "{name}'s night program",
-        "description": "{ai_state}Choose how your nights are set:\n- Your biorhythm: the steps below (on a BedJet, the biorhythm you usually use, copied from the BedJet app), fine-tuned each night with a few small, capped changes from your Oura data.\n- AI biorhythm: a fully custom night designed by AI each day from your Oura data and sleep studies, inside your limits, marked with an AI badge. It sends your last 14 nights' Oura numbers and sleep stages to your AI provider (Oura's API terms restrict giving Oura data to AI models). Your biorhythm below is its fallback and what it's compared with.\n\nSet a phase to 0 minutes to skip it.",
+        "description": "Choose how your nights are set. The first two are fine-tuned each night with a few small, capped changes from your Oura data.\n- Recommended: a program built from the sleep studies in the library, for your kind of bed.\n- Your biorhythm: what your bed runs on an ordinary night (next page).\n- AI biorhythm: a fully custom night designed by AI each day from your Oura data and the studies, inside your limits, marked with an AI badge. It sends your last 14 nights' Oura numbers and sleep stages to your AI provider (Oura's API terms restrict giving Oura data to AI models). Your current program is its fallback and what it's compared with.{ai_state}",
+        "data": {
+          "source": "Night program"
+        }
+      },
+      "mornings": {
+        "title": "Mornings",
+        "description": "Morning rules: **best** = the time in the window that most often finds you in light sleep (from your Oura history); **usual** = your usual Oura wake time; **sleep_target** = enough sleep that your nights show little deep sleep and REM, kept in the window; **fixed** = always the latest time.",
+        "data": {
+          "weekday_rule": "Weekday mornings",
+          "weekday_earliest": "Weekday window: earliest",
+          "weekday_latest": "Weekday window: latest (or the fixed time)",
+          "weekend_rule": "Weekend mornings",
+          "weekend_earliest": "Weekend window: earliest",
+          "weekend_latest": "Weekend window: latest (or the fixed time)"
+        }
+      },
+      "limits": {
+        "title": "Limits",
+        "description": "Tonight's plan never goes past these. Without a wake-up time (a nap, or a night shift) the program runs for the night length. With a bedroom temperature sensor, a cool bedroom makes the night a little warmer and a warm one a little cooler.",
+        "data": {
+          "length": "Night length without a wake time",
+          "temp_min": "Coolest night temperature (optional)",
+          "temp_max": "Warmest night temperature (optional)",
+          "fan_min": "Lowest night fan",
+          "fan_max": "Highest night fan",
+          "room_sensor": "Bedroom temperature sensor (optional)"
+        }
+      },
+      "summary": {
+        "title": "Pop-up and AI",
+        "description": "{ai_state}When a program starts, a pop-up shows tonight's program, why, and the studies behind it.\n\nAI task: writes one or two sentences in the pop-up on what changes tonight and why (only tonight's plan is sent: the steps, the changes and their reasons, the end time), and designs the night if you chose the AI biorhythm under Night program.",
+        "data": {
+          "popup": "Pop-up when a program starts",
+          "popup_to": "Show the pop-up to",
+          "popup_people": "People (with the second choice)",
+          "ai_task_entity": "AI task (AI note and AI biorhythm)"
+        },
+        "data_description": {
+          "popup_to": "Whoever taps the tile always sees it. This decides who sees it when an automation or a voice assistant starts the program."
+        }
+      },
+      "biorhythm": {
+        "title": "{name}'s biorhythm",
+        "description": "What your bed runs on an ordinary night, without any changes (if your bed's app has a saved program, such as a biorhythm or a schedule, copy its steps). Each night Sleep Climate makes a few small, capped changes from this, based on your Oura data.\n\nSet a phase to 0 minutes to skip it.",
         "sections": {
           "warmup": {
             "name": "1 · Warm-up",
@@ -177,46 +221,6 @@
               "minutes": "Minutes"
             }
           }
-        },
-        "data": {
-          "source": "Night program"
-        }
-      },
-      "mornings": {
-        "title": "Mornings",
-        "description": "Morning rules: **best** = the time in the window that most often finds you in light sleep (from your Oura history); **usual** = your usual Oura wake time; **sleep_target** = enough sleep that your nights show little deep sleep and REM, kept in the window; **fixed** = always the latest time.",
-        "data": {
-          "weekday_rule": "Weekday mornings",
-          "weekday_earliest": "Weekday window: earliest",
-          "weekday_latest": "Weekday window: latest (or the fixed time)",
-          "weekend_rule": "Weekend mornings",
-          "weekend_earliest": "Weekend window: earliest",
-          "weekend_latest": "Weekend window: latest (or the fixed time)"
-        }
-      },
-      "limits": {
-        "title": "Limits",
-        "description": "Tonight's plan never goes past these. Without a wake-up time (a nap, or a night shift) the program runs for the night length. With a bedroom temperature sensor, a cool bedroom makes the night a little warmer and a warm one a little cooler.",
-        "data": {
-          "length": "Night length without a wake time",
-          "temp_min": "Coolest night temperature (optional)",
-          "temp_max": "Warmest night temperature (optional)",
-          "fan_min": "Lowest night fan",
-          "fan_max": "Highest night fan",
-          "room_sensor": "Bedroom temperature sensor (optional)"
-        }
-      },
-      "summary": {
-        "title": "Pop-up and AI",
-        "description": "{ai_state}When a program starts, a pop-up shows tonight's program, why, and the studies behind it.\n\nAI task: writes one or two sentences in the pop-up on what changes tonight and why (only tonight's plan is sent: the steps, the changes and their reasons, the end time), and designs the night if you chose the AI biorhythm under Night program.",
-        "data": {
-          "popup": "Pop-up when a program starts",
-          "popup_to": "Show the pop-up to",
-          "popup_people": "People (with the second choice)",
-          "ai_task_entity": "AI task (AI note and AI biorhythm)"
-        },
-        "data_description": {
-          "popup_to": "Whoever taps the tile always sees it. This decides who sees it when an automation or a voice assistant starts the program."
         }
       }
     },
@@ -236,12 +240,6 @@
         "fixed": "A fixed time"
       }
     },
-    "preset": {
-      "options": {
-        "warm_air": "Heated air (BedJet style)",
-        "cool_pad": "Cooling pad or cover (Sleepme, Eight Sleep)"
-      }
-    },
     "popup_to": {
       "options": {
         "starter": "The person who started it (everyone, when an automation or voice assistant starts it)",
@@ -250,8 +248,15 @@
     },
     "source": {
       "options": {
-        "mine": "Your biorhythm, fine-tuned each night from Oura",
+        "recommended": "Recommended, from sleep research",
+        "mine": "Your biorhythm (enter it next)",
         "ai": "AI biorhythm: a fully custom night from your Oura data"
+      }
+    },
+    "start_program": {
+      "options": {
+        "recommended": "Recommended, from sleep research (change it any time)",
+        "mine": "My own: I'll enter my bed's usual program next"
       }
     }
   },

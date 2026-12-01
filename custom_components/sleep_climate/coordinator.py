@@ -198,7 +198,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 limit=len(ai_program.STUDY_TOPICS))
             text = ai_program.prompt(self.config_entry.title, nights, readiness, profile, found,
                                      self.hass.config.language,
-                                     "heated air (BedJet)" if self.device.kind == "bedjet" else "a heated or cooled bed")
+                                     "heated or cooled air with a fan" if self.device.has_fan
+                                     else "a heated or cooled pad or cover")
             async with asyncio.timeout(AI_TIMEOUT_S):
                 resp = await self.hass.services.async_call(
                     "ai_task", "generate_data",

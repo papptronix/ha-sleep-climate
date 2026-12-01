@@ -51,6 +51,37 @@ def fake_bed(hass: HomeAssistant, state: str = "off") -> None:
 
 
 @pytest.mark.usefixtures("current_request_with_host", "setup_credentials")
+async def test_set_up_with_the_recommended_program(hass: HomeAssistant, hass_client_no_auth,
+                                                   aioclient_mock: AiohttpClientMocker) -> None:
+    """No program of your own: the recommended one (from the studies) and done, one page fewer."""
+    await hass.config.async_set_time_zone("America/Los_Angeles")
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    hass.states.async_set(BED, "off", {"hvac_modes": ["off", "heat", "cool"], "min_temp": 55, "max_temp": 115})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    state = config_entry_oauth2_flow._encode_jwt(
+        hass, {"flow_id": result["flow_id"], "redirect_uri": "https://example.com/auth/external/callback"})
+    client = await hass_client_no_auth()
+    await client.get(f"/auth/external/callback?code=abcd&state={state}")
+    aioclient_mock.post(OAUTH2_TOKEN, json={"refresh_token": "r", "access_token": "a", "type": "Bearer",
+                                            "expires_in": 86400})
+    mock_oura(aioclient_mock, dt.date.today())
+    result = await hass.config_entries.flow.async_configure(result["flow_id"])
+    schema = {str(k): k for k in result["data_schema"].schema}
+    assert schema["source"].default() == "recommended"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {
+        "name": "Sam", "climate_entity": BED, "source": "recommended",
+        "weekday_rule": "usual", "weekday_earliest": "06:00:00", "weekday_latest": "06:45:00",
+        "weekend_rule": "usual", "weekend_earliest": "07:00:00", "weekend_latest": "08:00:00",
+    })
+    assert result["type"] == "create_entry"
+    o = result["result"].options
+    # A bed without a fan that can cool: the cooled pad program
+    assert o["preset"] == "cool_pad" and o["program_source"] == "recommended"
+    assert [s["temp"] for s in o["program"]] == [s["temp"] for s in program.preset("cool_pad", "°F")]
+    await hass.async_block_till_done()
+
+
+@pytest.mark.usefixtures("current_request_with_host", "setup_credentials")
 async def test_sign_in_and_set_up(hass: HomeAssistant, hass_client_no_auth, aioclient_mock: AiohttpClientMocker) -> None:
     await hass.config.async_set_time_zone("America/Los_Angeles")
     hass.config.units = US_CUSTOMARY_SYSTEM
@@ -69,11 +100,11 @@ async def test_sign_in_and_set_up(hass: HomeAssistant, hass_client_no_auth, aioc
     result = await hass.config_entries.flow.async_configure(result["flow_id"])
     assert result["type"] == "form" and result["step_id"] == "bed"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
-        "name": "Alex", "climate_entity": BED, "preset": "warm_air",
+        "name": "Alex", "climate_entity": BED, "source": "mine",
         "weekday_rule": "best", "weekday_earliest": "06:00:00", "weekday_latest": "06:45:00",
         "weekend_rule": "sleep_target", "weekend_earliest": "07:00:00", "weekend_latest": "08:00:00",
     })
-    # The sleeper's normal program, unchanged (their usual biorhythm), starting from the preset.
+    # The sleeper's own program, unchanged (their usual biorhythm), starting from the recommended one.
     assert result["type"] == "form" and result["step_id"] == "program"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], BIORHYTHM)
     assert result["type"] == "create_entry" and result["title"] == "Alex"
@@ -199,9 +230,10 @@ async def test_settings_menu(hass: HomeAssistant, entry) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == "menu" and result["menu_options"] == ["program", "mornings", "limits", "summary", "done"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
-    assert result["step_id"] == "program"
-    keys = [str(k) for k in result["data_schema"].schema]
-    assert keys == ["source", *program.PHASES]  # your biorhythm or the AI biorhythm, then your biorhythm's steps
+    assert result["step_id"] == "program" and [str(k) for k in result["data_schema"].schema] == ["source"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "mine"})
+    assert result["step_id"] == "biorhythm"
+    assert [str(k) for k in result["data_schema"].schema] == list(program.PHASES)
     result = await hass.config_entries.options.async_configure(result["flow_id"], BIORHYTHM)
     # Back to the menu (HA's dialogs have no Back button), the change kept until Save and close
     assert result["type"] == "menu" and "Unsaved changes" in result["description_placeholders"]["unsaved"]
@@ -226,6 +258,7 @@ async def test_no_fan_bed_program_form(hass: HomeAssistant, entry) -> None:
     await hass.async_block_till_done()
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "mine"})
     early = result["data_schema"].schema["early"].schema.schema
     assert [str(k) for k in early] == ["temp", "minutes"]
     no_fan = {k: {f: x for f, x in v.items() if f != "fan"} for k, v in BIORHYTHM.items()}
@@ -367,6 +400,7 @@ async def test_bedjet_offline_still_has_fan(hass: HomeAssistant, entry) -> None:
     await hass.async_block_till_done()
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "mine"})
     assert [str(k) for k in result["data_schema"].schema["early"].schema.schema] == ["temp", "fan", "minutes"]
 
 
@@ -453,17 +487,15 @@ async def test_summary_settings(hass: HomeAssistant, entry) -> None:
 
 
 async def test_ai_fields_greyed_without_ai(hass: HomeAssistant, entry) -> None:
-    """No AI task in Home Assistant: the AI biorhythm choice and the AI task are read-only, with a note."""
+    """No AI task in Home Assistant: no AI biorhythm to choose (a note says what to set up), the AI task read-only."""
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
-    assert "greyed out" in result["description_placeholders"]["ai_state"]
+    assert "once an AI is set up" in result["description_placeholders"]["ai_state"]
     sel = {str(k): v for k, v in result["data_schema"].schema.items()}
-    assert sel["source"].config.get("read_only") is True
-    result = await hass.config_entries.options.async_configure(result["flow_id"], dict(BIORHYTHM, source="ai"))
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
-    await hass.async_block_till_done()
-    assert entry.options["ai_program"] is False  # can't be chosen without an AI task
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert sel["source"].config["options"] == ["recommended", "mine"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"}) \
+        if result["type"] == "menu" else await hass.config_entries.options.async_configure(
+            result["flow_id"], {"source": "recommended"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
     sel = {str(k): v for k, v in result["data_schema"].schema.items()}
     assert sel["ai_task_entity"].config.get("read_only") is True
@@ -472,7 +504,18 @@ async def test_ai_fields_greyed_without_ai(hass: HomeAssistant, entry) -> None:
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     assert result["description_placeholders"]["ai_state"] == ""
     sel = {str(k): v for k, v in result["data_schema"].schema.items()}
-    assert not sel["source"].config.get("read_only")
+    assert sel["source"].config["options"] == ["recommended", "mine", "ai"]
+
+
+async def test_recommended_program(hass: HomeAssistant, entry) -> None:
+    """Night program > Recommended: the research-based program for the bed (it blows air: heated air)."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "recommended"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
+    await hass.async_block_till_done()
+    assert entry.options["program_source"] == "recommended" and entry.options["preset"] == "warm_air"
+    assert [s["temp"] for s in entry.options["program"]] == [s["temp"] for s in program.preset("warm_air", "°F")]
 
 
 async def test_started_by(hass: HomeAssistant, entry, hass_admin_user) -> None:

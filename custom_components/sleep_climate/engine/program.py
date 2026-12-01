@@ -3,7 +3,7 @@
 Pure Python (no Home Assistant imports), so it can be unit tested on its own.
 
 A program is six phases in order. Each has a target temperature (in the unit Home Assistant uses), an optional fan
-speed (devices with a fan, e.g. BedJet) and a length in minutes. The "late" phase has no length: it fills whatever
+speed (beds that blow air) and a length in minutes. The "late" phase has no length: it fills whatever
 time is left so the program ends exactly at the wake-up time.
 
     warmup   a short burst to take the chill off (heaters) or pre-cool (coolers)
@@ -36,9 +36,21 @@ DAYTIME_START_MIN = 15 * 60  # the next wake-up more than 15 h away: a daytime s
 # 8:00 AM wake-up ran only the 10-minute wake step, which looked like a flat 100°F program).
 SHORT_NIGHT_MIN = 60
 
-# Presets, in °F. temp is the target; fan a percentage or None (no fan); minutes None = fills the night.
+# The recommended programs, in °F: what runs when you haven't entered your own and haven't chosen the AI biorhythm
+# (and every night's starting point before the Oura fine-tuning). Each phase follows the studies the rules rest on
+# (engine/studies.py SEED):
+#   warm-up   warm skin, hands and feet first speeds falling asleep (Kräuchi 1999; Raymann 2005; Haghayegh 2019)
+#   ease      a little warmth while falling asleep, then easing toward neutral (Raymann 2005)
+#   early     the deep-sleep hours near thermoneutral, never hot: heat cuts slow-wave sleep (Haskell 1981;
+#             Okamoto-Mizuno & Mizuno 2012); moving air helps in warmth (Tsuzuki 2008)
+#   late      neutral like the deep-sleep hours, never cold: the body barely regulates its temperature in REM and cold
+#             disrupts sleep more than heat (Haskell 1981); after restless late nights the nightly rule warms it
+#             (Raymann 2008)
+#   prewake   warming toward getting up, so you surface from lighter sleep (Tassi & Muzet 2000)
+#   wake      a short warm burst at the wake-up time (Hilditch & McHill 2019)
+# temp is the target; fan a percentage or None (no fan); minutes None = fills the night.
 PRESETS: dict[str, list[dict[str, Any]]] = {
-    # Heated air (BedJet-style): warm to get in, cooler air overnight, a warm wake-up.
+    # Heated or cooled air with a fan (BedJet and similar).
     "warm_air": [
         {"key": "warmup", "temp": 100, "fan": 50, "minutes": 7},
         {"key": "ease", "temp": 90, "fan": 35, "minutes": 45},
@@ -47,8 +59,8 @@ PRESETS: dict[str, list[dict[str, Any]]] = {
         {"key": "prewake", "temp": 83, "fan": 35, "minutes": 30},
         {"key": "wake", "temp": 100, "fan": 50, "minutes": 10},
     ],
-    # Water-cooled pads and covers (Sleepme Dock Pro, Eight Sleep via a climate entity): pre-cool, coolest in the
-    # deep-sleep hours, a little warmer late, warm wake-up.
+    # Water-cooled pads and covers (Sleepme, Eight Sleep via a climate entity): pre-cool, coolest in the deep-sleep
+    # hours, a little warmer late, warm wake-up.
     "cool_pad": [
         {"key": "warmup", "temp": 68, "fan": None, "minutes": 20},
         {"key": "ease", "temp": 70, "fan": None, "minutes": 45},

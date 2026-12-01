@@ -135,12 +135,10 @@ async def test_ai_failure_runs_the_normal_program(hass: HomeAssistant, entry) ->
 async def test_choose_the_ai_biorhythm(hass: HomeAssistant, entry) -> None:  # noqa: F811
     """Night program > AI biorhythm: on, with the AI task there is picked for it; clearing the AI task while it's on
     isn't allowed."""
-    from .test_init import BIORHYTHM
-
     hass.states.async_set("ai_task.writer", "unknown")
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], dict(BIORHYTHM, source="ai"))
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "ai"})
     assert result["type"] == "menu"
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
     await hass.async_block_till_done()
