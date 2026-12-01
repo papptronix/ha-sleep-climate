@@ -119,8 +119,9 @@ your limits; the night still ends at your Mornings wake-up. The pop-up and the c
 badge, chart them against your normal program, and show its note and each of its reasons with the studies they rest
 on. If there's no design for your newest night yet, or it fails, your own biorhythm runs and the card says why.
 
-This sends your recent Oura numbers to your AI provider. Oura's API agreement restricts giving Oura data to AI models,
-so it is off by default and up to you.
+This sends your recent Oura numbers to your AI provider, so it is off by default and up to you: choosing it shows a
+warning first, naming the provider (for example Claude, from your AI task's integration) and exactly what is sent, and
+it only turns on after a yes. Oura's API agreement also restricts giving Oura data to AI models.
 
 ### The card (optional)
 

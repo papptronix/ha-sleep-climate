@@ -97,6 +97,21 @@ def _program(user: dict[str, Any], has_fan: bool) -> list[dict[str, Any]]:
     return program.validate(steps)
 
 
+PROVIDERS = {  # integration -> who gets the data
+    "anthropic": "Claude (Anthropic)", "openai_conversation": "ChatGPT (OpenAI)",
+    "google_generative_ai_conversation": "Gemini (Google)", "ollama": "Ollama (your own server)",
+    "openrouter": "OpenRouter", "mistral": "Mistral AI", "azure_openai_conversation": "Azure OpenAI",
+}
+
+
+def _provider(hass: HomeAssistant, ai_task: str | None) -> str:
+    """Who an AI task sends its requests to, in words (its integration), e.g. "Claude (Anthropic)"."""
+    e = er.async_get(hass).async_get(ai_task) if ai_task else None
+    if e is None:
+        return f"the AI provider behind {ai_task}"
+    return PROVIDERS.get(e.platform) or f"the AI provider of the {e.platform.replace('_', ' ').title()} integration"
+
+
 def _recommended(hass: HomeAssistant, entity_id: str) -> str:
     """The recommended program (engine/program.py PRESETS) that fits the bed: heated air for beds that blow air (they
     have a fan), a cooled pad or cover for beds without one that can cool, else heated air."""
@@ -280,6 +295,7 @@ class OptionsFlow(OptionsFlowWithReload):
     back), and "Save and close" saves all the changes at once (closing the dialog instead drops them)."""
 
     _pending: dict[str, Any] | None = None
+    _ai_task: str | None = None
 
     @property
     def _o(self) -> dict[str, Any]:
@@ -314,10 +330,10 @@ class OptionsFlow(OptionsFlowWithReload):
                     CONF_PROGRAM: program.preset(kind, self.hass.config.units.temperature_unit), CONF_PRESET: kind,
                     CONF_PROGRAM_SOURCE: "recommended", CONF_AI_PROGRAM: False})
             if src == "ai" and ai_tasks:
-                changes: dict[str, Any] = {CONF_AI_PROGRAM: True}
-                if o.get(CONF_AI_TASK) not in ai_tasks:
-                    changes[CONF_AI_TASK] = ai_tasks[0]  # the AI task there is (changeable under Pop-up and AI)
-                return await self._save(**changes)
+                self._ai_task = o.get(CONF_AI_TASK) if o.get(CONF_AI_TASK) in ai_tasks else ai_tasks[0]
+                if o.get(CONF_AI_PROGRAM):
+                    return await self.async_step_init()  # already on
+                return await self.async_step_ai_confirm()  # a warning first: the data goes to the AI provider
         current = "ai" if o.get(CONF_AI_PROGRAM) and ai_tasks else (o.get(CONF_PROGRAM_SOURCE) or "mine")
         schema = {vol.Required(SOURCE, default=current): SelectSelector(SelectSelectorConfig(
             options=["recommended", "mine", *(["ai"] if ai_tasks else [])], translation_key=SOURCE,
@@ -327,6 +343,16 @@ class OptionsFlow(OptionsFlowWithReload):
             description_placeholders={"name": self.config_entry.title, "ai_state": "" if ai_tasks else (
                 "\n\nThe AI biorhythm appears here once an AI is set up in Home Assistant: add an AI provider with an "
                 "AI task (OpenAI, Anthropic, Google Gemini, Ollama, ...) under Settings > Devices & services.")})
+
+    async def async_step_ai_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Turning the AI biorhythm on: say plainly that the sleeper's Oura data goes to the AI provider, which one,
+        and what exactly; on only after a yes."""
+        return self.async_show_menu(step_id="ai_confirm", menu_options=["ai_on", "init"],
+                                    description_placeholders={"provider": _provider(self.hass, self._ai_task),
+                                                              "name": self.config_entry.title})
+
+    async def async_step_ai_on(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._save(**{CONF_AI_PROGRAM: True, CONF_AI_TASK: self._ai_task})
 
     async def async_step_biorhythm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Your own biorhythm, phase by phase: what your bed runs on an ordinary night."""

@@ -135,11 +135,22 @@ async def test_ai_failure_runs_the_normal_program(hass: HomeAssistant, entry) ->
 async def test_choose_the_ai_biorhythm(hass: HomeAssistant, entry) -> None:  # noqa: F811
     """Night program > AI biorhythm: on, with the AI task there is picked for it; clearing the AI task while it's on
     isn't allowed."""
+    from homeassistant.helpers import entity_registry as er
+
+    er.async_get(hass).async_get_or_create("ai_task", "anthropic", "t1", suggested_object_id="writer")
     hass.states.async_set("ai_task.writer", "unknown")
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "ai"})
-    assert result["type"] == "menu"
+    # A warning first: whose data, to which provider
+    assert result["step_id"] == "ai_confirm" and result["menu_options"] == ["ai_on", "init"]
+    assert result["description_placeholders"] == {"provider": "Claude (Anthropic)", "name": "Alex"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "init"})  # Cancel
+    assert result["step_id"] == "init" and not result["description_placeholders"]["unsaved"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "ai"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "ai_on"})
+    assert result["type"] == "menu" and result["step_id"] == "init"
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
     await hass.async_block_till_done()
     assert entry.options["ai_program"] is True and entry.options["ai_task_entity"] == "ai_task.writer"
