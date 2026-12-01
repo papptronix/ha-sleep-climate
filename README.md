@@ -95,6 +95,20 @@ reasons, the end time, the sleeper's name as you entered it, and tonight's studi
 with those studies, citing them as small linked numbers with the list underneath. The pop-up can be turned off in the
 same settings.
 
+### AI program (optional)
+
+Turn on **AI program** in the same settings (it needs an AI task) and the AI designs the whole night instead of your
+normal program and the nightly rules: each step's temperature, fan speed and length, from your last 14 Oura nights
+(bedtimes, deep sleep, REM, time awake, heart rate, HRV, body temperature, and the newest three nights' sleep stages)
+and a study for each part of the night from the library below. It designs the night once your newest Oura night is in
+(and again when you change your program or limits), so a start doesn't wait for it. Everything it sets stays inside
+your limits; the night still ends at your Mornings wake-up. The pop-up and the card mark its nights with an **AI**
+badge, chart them against your normal program, and show its note and each of its reasons with the studies they rest
+on. If there's no design for your newest night yet, or it fails, your normal program runs and the card says why.
+
+This sends your recent Oura numbers to your AI provider. Oura's API agreement restricts giving Oura data to AI models,
+so it is off by default and up to you.
+
 ### The card (optional)
 
 If you'd rather see tonight's plan on the dashboard all the time, add the **Sleep Climate** card (loaded for you; no
@@ -119,8 +133,8 @@ settings (admins). Any card can open the controls sheet with
 - **Mornings:** how weekdays and weekends end (below).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, and
   an optional bedroom temperature sensor.
-- **AI note and pop-up:** the pop-up on or off, who sees it when an automation or a voice assistant starts the program
-  (everyone, unless you pick people), and the AI task that writes the note (optional).
+- **AI and pop-up:** the pop-up on or off, who sees it when an automation or a voice assistant starts the program
+  (everyone, unless you pick people), the AI task that writes the note (optional), and the AI program (optional).
 
 Changes apply from the next start; a program that is running carries on.
 
@@ -225,7 +239,8 @@ evidence and newer papers a little ahead), up to six in all. Studies cited in th
 get their turn. The AI note gets their one-sentence findings, so a typical night adds about 200 words to its
 request and no extra requests. Only the studies the note actually cites are listed under it. Without an AI note, each
 change lists its own two studies. The searches send PubMed only fixed search terms, nothing about you, within NCBI's
-limit of three requests a second. Without internet access to PubMed, the studies in the table above are used.
+limit of three requests a second. Without internet access to PubMed, the studies in the table above are used. If
+the very first fill fails, it's tried again after an hour (after that, every 12 hours until it works).
 
 This is a comfort tool, not medical advice.
 
