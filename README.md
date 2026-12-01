@@ -142,18 +142,18 @@ settings (admins). Any card can open the controls sheet with
 
 ### Settings
 
-**Settings → Devices & services → Sleep Climate → Configure:**
+Tap the ⚙ on the card or in the bed's controls (or **Settings → Devices & services → Sleep Climate → Configure →
+open the settings screen**). The screen lists each part with what's set now; tap one, pick what you want (no button
+to press), and go back with the arrow; **Save** stores everything at once, and closing with unsaved changes asks first.
+With two sleepers, switch between them at the top.
 - **Night program:** the recommended program (from sleep research), your biorhythm (your bed's usual program, phase
-  by phase), or the AI biorhythm (a fully custom night from your Oura data; offered once an AI task is set up). The
-  first two are fine-tuned each night from Oura.
+  by phase), or the AI biorhythm (a fully custom night from your Oura data; offered once an AI task is set up, and it
+  asks before sending anything). The first two are fine-tuned each night from Oura.
 - **Mornings:** how weekdays and weekends end (below).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, and
   an optional bedroom temperature sensor.
 - **Pop-up and AI:** the pop-up on or off, who sees it (the person who started it; for automations and voice
   assistants, everyone or the people you pick), and the AI task (optional) for the AI note and the AI biorhythm.
-
-Each page brings you back to the menu (HA's settings dialogs have no Back button: submit a page unchanged to go back);
-choose **Save and close** to keep your changes.
 
 Changes apply from the next start; a program that is running carries on.
 

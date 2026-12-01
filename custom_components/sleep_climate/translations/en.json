@@ -118,7 +118,7 @@
           "summary": "Pop-up and AI",
           "done": "Save and close"
         },
-        "description": "Pick a part to change. Each page brings you back here; choose Save and close at the end.\n\n{unsaved}"
+        "description": "**[Open the Sleep Climate settings screen]({settings_url})**: the simpler way, with a back arrow and one Save button.\n\nOr change a part here: each page brings you back to this menu; choose Save and close at the end.\n\n{unsaved}"
       },
       "program": {
         "title": "{name}'s night program",

@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- A stand-in for Home Assistant around the settings screen (tests_frontend/test_settings.py). ha-form is a stub that
+     keeps its schema and data; tests change values by firing value-changed, as the real one does. -->
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; --primary-color: #03a9f4; --text-primary-color: #fff;
+         --primary-text-color: #212121; --secondary-text-color: #727272; --divider-color: rgba(0,0,0,.12);
+         --card-background-color: #fff; --primary-background-color: #fafafa; }
+</style></head>
+<body>
+<script>
+  customElements.define("ha-form", class extends HTMLElement {
+    set schema(s) { this._schema = s; this.textContent = s.map((x) => x.name).join(","); }
+    get schema() { return this._schema; }
+    set data(d) { this._data = d; }
+    get data() { return this._data; }
+    change(patch) {
+      this._data = { ...this._data, ...patch };
+      this.dispatchEvent(new CustomEvent("value-changed", { detail: { value: this._data } }));
+    }
+  });
+  window.__calls = [];
+  window.__setup = (sleepers, saveResult) => {
+    const hass = {
+      user: { is_admin: true },
+      callWS: async (m) => {
+        window.__calls.push(m);
+        if (m.type === "sleep_climate/settings/get") return { sleepers: JSON.parse(JSON.stringify(sleepers)) };
+        if (m.type === "sleep_climate/settings/save") {
+          return saveResult || { ok: true, sleeper: { ...sleepers[0], settings: m.settings } };
+        }
+      },
+    };
+    const el = document.createElement("sleep-climate-settings");
+    document.body.appendChild(el);
+    el.hass = hass;
+    window.__el = el;
+  };
+</script>
+<script src="../custom_components/sleep_climate/frontend/sleep-climate-settings.js"></script>
+</body></html>

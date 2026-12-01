@@ -304,8 +304,9 @@ class OptionsFlow(OptionsFlowWithReload):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         unsaved = self._pending is not None and self._pending != dict(self.config_entry.options)
         return self.async_show_menu(step_id="init", menu_options=["program", "mornings", "limits", "summary", "done"],
-                                    description_placeholders={"unsaved": "Unsaved changes: choose Save and close to "
-                                                              "keep them." if unsaved else ""})
+                                    description_placeholders={
+                                        "unsaved": "Unsaved changes: choose Save and close to keep them." if unsaved else "",
+                                        "settings_url": f"/sleep-climate?entry={self.config_entry.entry_id}"})
 
     async def async_step_done(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_create_entry(data=self._o)
