@@ -201,7 +201,7 @@ async def test_settings_menu(hass: HomeAssistant, entry) -> None:
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     assert result["step_id"] == "program"
     keys = [str(k) for k in result["data_schema"].schema]
-    assert keys == list(program.PHASES)
+    assert keys == ["source", *program.PHASES]  # your biorhythm or the AI biorhythm, then your biorhythm's steps
     result = await hass.config_entries.options.async_configure(result["flow_id"], BIORHYTHM)
     # Back to the menu (HA's dialogs have no Back button), the change kept until Save and close
     assert result["type"] == "menu" and "Unsaved changes" in result["description_placeholders"]["unsaved"]
@@ -453,19 +453,26 @@ async def test_summary_settings(hass: HomeAssistant, entry) -> None:
 
 
 async def test_ai_fields_greyed_without_ai(hass: HomeAssistant, entry) -> None:
-    """No AI task in Home Assistant: the AI fields are read-only, with a note on what to set up."""
+    """No AI task in Home Assistant: the AI biorhythm choice and the AI task are read-only, with a note."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    assert "greyed out" in result["description_placeholders"]["ai_state"]
+    sel = {str(k): v for k, v in result["data_schema"].schema.items()}
+    assert sel["source"].config.get("read_only") is True
+    result = await hass.config_entries.options.async_configure(result["flow_id"], dict(BIORHYTHM, source="ai"))
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
+    await hass.async_block_till_done()
+    assert entry.options["ai_program"] is False  # can't be chosen without an AI task
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
-    assert "no AI is set up" in result["description_placeholders"]["ai_state"]
     sel = {str(k): v for k, v in result["data_schema"].schema.items()}
-    assert sel["ai_program"].config.get("read_only") is True
     assert sel["ai_task_entity"].config.get("read_only") is True
     hass.states.async_set("ai_task.writer", "unknown")
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     assert result["description_placeholders"]["ai_state"] == ""
     sel = {str(k): v for k, v in result["data_schema"].schema.items()}
-    assert not sel["ai_program"].config.get("read_only")
+    assert not sel["source"].config.get("read_only")
 
 
 async def test_started_by(hass: HomeAssistant, entry, hass_admin_user) -> None:

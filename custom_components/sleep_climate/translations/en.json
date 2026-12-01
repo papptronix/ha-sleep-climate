@@ -112,17 +112,17 @@
       "init": {
         "title": "Settings",
         "menu_options": {
-          "program": "Normal program",
+          "program": "Night program",
           "mornings": "Mornings",
           "limits": "Limits",
-          "summary": "AI and pop-up",
+          "summary": "Pop-up and AI",
           "done": "Save and close"
         },
         "description": "Pick a part to change. Each page brings you back here; choose Save and close at the end.\n\n{unsaved}"
       },
       "program": {
-        "title": "{name}'s normal program",
-        "description": "Enter the program you normally run, without any changes: your own unmodified routine (on a BedJet, the steps of the biorhythm you usually use, from the BedJet app). Each night Sleep Climate makes a few small, capped changes from this, based on your Oura data.\n\nSet a phase to 0 minutes to skip it.",
+        "title": "{name}'s night program",
+        "description": "{ai_state}Choose how your nights are set:\n- Your biorhythm: the steps below (on a BedJet, the biorhythm you usually use, copied from the BedJet app), fine-tuned each night with a few small, capped changes from your Oura data.\n- AI biorhythm: a fully custom night designed by AI each day from your Oura data and sleep studies, inside your limits, marked with an AI badge. It sends your last 14 nights' Oura numbers and sleep stages to your AI provider (Oura's API terms restrict giving Oura data to AI models). Your biorhythm below is its fallback and what it's compared with.\n\nSet a phase to 0 minutes to skip it.",
         "sections": {
           "warmup": {
             "name": "1 · Warm-up",
@@ -177,6 +177,9 @@
               "minutes": "Minutes"
             }
           }
+        },
+        "data": {
+          "source": "Night program"
         }
       },
       "mornings": {
@@ -204,14 +207,13 @@
         }
       },
       "summary": {
-        "title": "AI and pop-up",
-        "description": "{ai_state}When a program starts, a pop-up shows tonight's program, why, and the studies behind it.\n\nAI note: pick an AI task and the pop-up adds one or two sentences on what changes tonight and why (only tonight's plan is sent: the steps, the changes and their reasons, the end time).\n\nAI program: the AI designs your whole night (each step's temperature, fan and length) from your recent Oura nights and the study library, inside your limits, marked with an AI badge. The night still ends at your Mornings wake-up. It sends your last 14 nights' Oura numbers and sleep stages to your AI provider; Oura's API terms restrict giving Oura data to AI models. Without a design yet, or if it fails, your normal program runs.",
+        "title": "Pop-up and AI",
+        "description": "{ai_state}When a program starts, a pop-up shows tonight's program, why, and the studies behind it.\n\nAI task: writes one or two sentences in the pop-up on what changes tonight and why (only tonight's plan is sent: the steps, the changes and their reasons, the end time), and designs the night if you chose the AI biorhythm under Night program.",
         "data": {
           "popup": "Pop-up when a program starts",
           "popup_to": "Show the pop-up to",
           "popup_people": "People (with the second choice)",
-          "ai_task_entity": "AI task (for the AI note and the AI program)",
-          "ai_program": "AI program: the AI designs the whole night"
+          "ai_task_entity": "AI task (AI note and AI biorhythm)"
         },
         "data_description": {
           "popup_to": "Whoever taps the tile always sees it. This decides who sees it when an automation or a voice assistant starts the program."
@@ -221,7 +223,7 @@
     "error": {
       "window": "The latest time must be after the earliest.",
       "program": "The program doesn't add up: check each phase's temperature, fan and minutes.",
-      "ai_program_needs_task": "The AI program needs an AI task: pick one above.",
+      "ai_program_needs_task": "The AI biorhythm (Night program) needs an AI task.",
       "pick_people": "Pick at least one person, or choose the first option."
     }
   },
@@ -244,6 +246,12 @@
       "options": {
         "starter": "The person who started it (everyone, when an automation or voice assistant starts it)",
         "people": "The person who started it; for automations and voice assistants, the people below"
+      }
+    },
+    "source": {
+      "options": {
+        "mine": "Your biorhythm, fine-tuned each night from Oura",
+        "ai": "AI biorhythm: a fully custom night from your Oura data"
       }
     }
   },

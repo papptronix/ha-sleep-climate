@@ -253,6 +253,9 @@ class _TokenSession:
         return await self._http.request(method, url, headers=headers, **kwargs)
 
 
+SOURCE = "source"  # the program page's choice: "mine" (your biorhythm) or "ai" (CONF_AI_PROGRAM)
+
+
 class OptionsFlow(OptionsFlowWithReload):
     """Settings: the normal program, how mornings end, limits, AI and pop-up.
 
@@ -279,18 +282,34 @@ class OptionsFlow(OptionsFlowWithReload):
         return await self.async_step_init()
 
     async def async_step_program(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The night program: your biorhythm (the steps below, fine-tuned each night from Oura) or the AI biorhythm
+        (a whole night designed by the AI from your Oura data; your biorhythm is its fallback and comparison).
+        Without any AI task in Home Assistant the choice is greyed out, with a note."""
         o = self._o
         unit = self.hass.config.units.temperature_unit
         has_fan = _has_fan(self.hass, o[CONF_CLIMATE], o[CONF_PROGRAM])
+        ai_tasks = sorted(self.hass.states.async_entity_ids("ai_task"))
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                return await self._save(**{CONF_PROGRAM: _program(user_input, has_fan)})
+                steps = _program(user_input, has_fan)
             except ValueError:
                 errors["base"] = "program"
+            else:
+                ai = user_input.get(SOURCE) == "ai" and bool(ai_tasks)
+                changes: dict[str, Any] = {CONF_PROGRAM: steps, CONF_AI_PROGRAM: ai}
+                if ai and o.get(CONF_AI_TASK) not in ai_tasks:
+                    changes[CONF_AI_TASK] = ai_tasks[0]  # the AI task there is (changeable under AI and pop-up)
+                return await self._save(**changes)
+        source = "ai" if o.get(CONF_AI_PROGRAM) and ai_tasks else "mine"
+        schema = {vol.Required(SOURCE, default=source): SelectSelector(SelectSelectorConfig(
+            options=["mine", "ai"], translation_key=SOURCE, mode=SelectSelectorMode.LIST, read_only=not ai_tasks)),
+            **_program_schema(o[CONF_PROGRAM], unit, has_fan)}
         return self.async_show_form(
-            step_id="program", data_schema=vol.Schema(_program_schema(o[CONF_PROGRAM], unit, has_fan)), errors=errors,
-            description_placeholders={"name": self.config_entry.title})
+            step_id="program", data_schema=vol.Schema(schema), errors=errors,
+            description_placeholders={"name": self.config_entry.title, "ai_state": "" if ai_tasks else (
+                "The AI biorhythm is greyed out: no AI is set up in Home Assistant yet. Add an AI provider with an AI "
+                "task (OpenAI, Anthropic, Google Gemini, Ollama, ...) under Settings > Devices & services.\n\n")})
 
     async def async_step_mornings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         o = self._o
@@ -303,15 +322,14 @@ class OptionsFlow(OptionsFlowWithReload):
                                     errors=errors)
 
     async def async_step_summary(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The pop-up when a program starts, the optional AI note, and the AI program. Without any AI task in Home
-        Assistant the AI fields are greyed out, with a note on what to set up."""
+        """The pop-up when a program starts and the AI task (for the AI note and the AI biorhythm). Without any AI
+        task in Home Assistant the AI field is greyed out, with a note on what to set up."""
         o = self._o
         has_ai = bool(self.hass.states.async_entity_ids("ai_task"))
         errors: dict[str, str] = {}
         if user_input is not None:
             new = {**o, CONF_POPUP: bool(user_input.get(CONF_POPUP, True)),
-                   CONF_POPUP_TO: user_input.get(CONF_POPUP_TO) or "starter",
-                   CONF_AI_PROGRAM: bool(user_input.get(CONF_AI_PROGRAM, False)) and has_ai}
+                   CONF_POPUP_TO: user_input.get(CONF_POPUP_TO) or "starter"}
             for k in (CONF_AI_TASK, CONF_POPUP_PEOPLE):
                 if user_input.get(k):
                     new[k] = user_input[k]
@@ -321,8 +339,8 @@ class OptionsFlow(OptionsFlowWithReload):
                 new.pop(CONF_POPUP_PEOPLE, None)
             elif not new.get(CONF_POPUP_PEOPLE):
                 errors[CONF_POPUP_PEOPLE] = "pick_people"
-            if new[CONF_AI_PROGRAM] and not new.get(CONF_AI_TASK):
-                errors[CONF_AI_PROGRAM] = "ai_program_needs_task"
+            if new.get(CONF_AI_PROGRAM) and not new.get(CONF_AI_TASK):
+                errors[CONF_AI_TASK] = "ai_program_needs_task"  # the AI biorhythm is on (Night program)
             if not errors:
                 self._pending = new
                 return await self.async_step_init()
@@ -336,13 +354,11 @@ class OptionsFlow(OptionsFlowWithReload):
                 EntitySelectorConfig(domain="person", multiple=True)),
             vol.Optional(CONF_AI_TASK, description={"suggested_value": o.get(CONF_AI_TASK)}): EntitySelector(
                 EntitySelectorConfig(domain="ai_task", read_only=not has_ai)),
-            vol.Required(CONF_AI_PROGRAM, default=bool(o.get(CONF_AI_PROGRAM)) and has_ai): BooleanSelector(
-                {"read_only": not has_ai}),
         }
         return self.async_show_form(
             step_id="summary", data_schema=vol.Schema(schema), errors=errors,
             description_placeholders={"ai_state": "" if has_ai else (
-                "AI is greyed out: no AI is set up in Home Assistant yet. Add an AI provider with an AI task (OpenAI, "
+                "The AI task is greyed out: no AI is set up in Home Assistant yet. Add an AI provider with an AI task (OpenAI, "
                 "Anthropic, Google Gemini, Ollama, ...) under Settings > Devices & services, then come back here.\n\n")})
 
     async def async_step_limits(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

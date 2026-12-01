@@ -222,4 +222,4 @@ def test_ai_not_ready_says_why(page):
     page.evaluate(f"{SHEET} && {SHEET}.remove()")
     assert not page.evaluate("!!__card.shadowRoot.querySelector('.aib')")
     assert page.evaluate("__card.shadowRoot.querySelector('.aifb').innerText") == \
-        "AI program: the AI is still designing tonight, so your normal program runs."
+        "AI biorhythm: the AI is still designing tonight, so your own biorhythm runs."

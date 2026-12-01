@@ -132,17 +132,20 @@ async def test_ai_failure_runs_the_normal_program(hass: HomeAssistant, entry) ->
     assert hass.states.get(switch_id(hass)).state == "on"
 
 
-async def test_ai_program_needs_an_ai_task(hass: HomeAssistant, entry) -> None:  # noqa: F811
+async def test_choose_the_ai_biorhythm(hass: HomeAssistant, entry) -> None:  # noqa: F811
+    """Night program > AI biorhythm: on, with the AI task there is picked for it; clearing the AI task while it's on
+    isn't allowed."""
+    from .test_init import BIORHYTHM
+
     hass.states.async_set("ai_task.writer", "unknown")
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": True, "popup_to": "starter",
-                                                                                   "ai_program": True})
-    assert result["type"] == "form" and result["errors"] == {"ai_program": "ai_program_needs_task"}
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"popup": True, "popup_to": "starter", "ai_program": True, "ai_task_entity": "ai_task.writer"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], dict(BIORHYTHM, source="ai"))
     assert result["type"] == "menu"
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
-    assert result["type"] == "create_entry"
     await hass.async_block_till_done()
-    assert entry.options["ai_program"] is True
+    assert entry.options["ai_program"] is True and entry.options["ai_task_entity"] == "ai_task.writer"
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": True, "popup_to": "starter"})
+    assert result["errors"] == {"ai_task_entity": "ai_program_needs_task"}

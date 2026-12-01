@@ -20,7 +20,7 @@
 - 💍 **Tuned by your ring.** Last night's Oura data adjusts tonight: warmer after restless nights, cooler when deep sleep runs short.
 - ⏰ **Wakes you at the right moment.** It ends at your alarm, or at the time your Oura history says you wake easiest.
 - 📚 **Backed by science.** Every change cites a peer-reviewed study, from a library kept fresh from PubMed.
-- ✨ **Optional AI program.** Let AI design your entire night from your recent sleep, with its reasons.
+- ✨ **Or let AI design it.** Switch to the AI biorhythm: a fully custom night from your Oura data, with its reasons.
 - 📈 **See why.** A chart of tonight against your normal night, with a plain-language reason for each change.
 - 🧠 **Learns from you.** Keep adjusting a step and it offers to make that your normal.
 - 👥 **Two sleepers, two sides.** Each person gets their own ring, program and bed side.
@@ -109,16 +109,16 @@ reasons, the end time, the sleeper's name as you entered it, and tonight's studi
 with those studies, citing them as small linked numbers with the list underneath. The pop-up can be turned off in the
 same settings.
 
-### AI program (optional)
+### AI biorhythm (optional)
 
-Turn on **AI program** in the same settings (it needs an AI task) and the AI designs the whole night instead of your
-normal program and the nightly rules: each step's temperature, fan speed and length, from your last 14 Oura nights
+Under **Settings → Night program**, choose **AI biorhythm** (it needs an AI task) and the AI designs the whole night
+instead of your biorhythm and the nightly rules: each step's temperature, fan speed and length, from your last 14 Oura nights
 (bedtimes, deep sleep, REM, time awake, heart rate, HRV, body temperature, and the newest three nights' sleep stages)
 and a study for each part of the night from the library below. It designs the night once your newest Oura night is in
 (and again when you change your program or limits), so a start doesn't wait for it. Everything it sets stays inside
 your limits; the night still ends at your Mornings wake-up. The pop-up and the card mark its nights with an **AI**
 badge, chart them against your normal program, and show its note and each of its reasons with the studies they rest
-on. If there's no design for your newest night yet, or it fails, your normal program runs and the card says why.
+on. If there's no design for your newest night yet, or it fails, your own biorhythm runs and the card says why.
 
 This sends your recent Oura numbers to your AI provider. Oura's API agreement restricts giving Oura data to AI models,
 so it is off by default and up to you.
@@ -143,13 +143,13 @@ settings (admins). Any card can open the controls sheet with
 ### Settings
 
 **Settings → Devices & services → Sleep Climate → Configure:**
-- **Normal program:** your unmodified program, phase by phase.
+- **Night program:** your biorhythm (your unmodified program, phase by phase, fine-tuned each night from Oura) or the
+  AI biorhythm (a fully custom night from your Oura data; greyed out until an AI task is set up).
 - **Mornings:** how weekdays and weekends end (below).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, and
   an optional bedroom temperature sensor.
-- **AI and pop-up:** the pop-up on or off, who sees it (the person who started it; for automations and voice
-  assistants, everyone or the people you pick), the AI task (optional) for the AI note and the AI program. Without an
-  AI task in Home Assistant the AI fields are greyed out.
+- **Pop-up and AI:** the pop-up on or off, who sees it (the person who started it; for automations and voice
+  assistants, everyone or the people you pick), and the AI task (optional) for the AI note and the AI biorhythm.
 
 Each page brings you back to the menu (HA's settings dialogs have no Back button: submit a page unchanged to go back);
 choose **Save and close** to keep your changes.

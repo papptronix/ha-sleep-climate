@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.5.0";
+const VERSION = "0.5.1";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -130,7 +130,7 @@ const STRINGS = {
     phase_prewake: "Before waking", phase_wake: "Wake",
     card_description: "Tonight's night program against your normal one, with the reasons, and the bed's controls.",
     ai_badge_label: "Designed by AI from your recent nights", ai_tonight: "AI's night", ai_if_started_now: "AI's night if started now",
-    ai_fallback: "AI program: {reason}, so your normal program runs.",
+    ai_fallback: "AI biorhythm: {reason}, so your own biorhythm runs.",
   },
 };
 let LANG = "en";
