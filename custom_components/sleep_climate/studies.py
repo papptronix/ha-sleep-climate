@@ -36,6 +36,7 @@ GIST_BATCH = 8
 GIST_TIMEOUT_S = 90
 MAX_GIST_CALLS = 40  # per refresh (the first fills ~180 papers in ~23 calls)
 GIST_TRIES = 3  # a paper the AI hasn't summed up after this many tries keeps the abstract's own conclusion
+MAX_BODY = 20_000_000  # bytes, per PubMed answer (the biggest, ~200 abstracts, is ~3.5 MB)
 
 GIST_PROMPT = """Below are abstracts of sleep studies, each headed by its PubMed id. For each one, write a single plain \
 sentence (30 words at most) stating what the study found about how temperature, heat, cold, airflow, bedding or \
@@ -111,7 +112,7 @@ class StudyLibrary:
         async with asyncio.timeout(60):
             resp = await session.get(studies.EUTILS + path, params=params)
             resp.raise_for_status()
-            body = await resp.content.read(20_000_000)
+            body = await read_all(resp.content)
         await asyncio.sleep(PAUSE_S)
         return body
 
@@ -192,6 +193,17 @@ class StudyLibrary:
                         self.data["papers"][pid]["gist"] = gist
                     else:  # left out of the answer: tried again next time, a few times at most
                         self.data["papers"][pid]["gist_tries"] = self.data["papers"][pid].get("gist_tries", 0) + 1
+
+
+async def read_all(stream: Any, limit: int = MAX_BODY) -> bytes:
+    """A whole answer, up to `limit` bytes. (A stream's read(n) returns only what has arrived so far: PubMed's
+    answers came in pieces, so every refresh broke on cut-off JSON and the library stayed empty, until 0.4.4.)"""
+    body = bytearray()
+    async for chunk in stream.iter_chunked(1 << 16):
+        body += chunk
+        if len(body) > limit:
+            raise ValueError(f"PubMed's answer is over {limit} bytes")
+    return bytes(body)
 
 
 _GIST_LINE = re.compile(r"^\W*(?:PubMed id\s*)?(\d{4,9})\W*[:\-–]\s*(.+)$", re.I)

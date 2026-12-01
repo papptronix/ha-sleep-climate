@@ -1,7 +1,10 @@
 """The study library: PubMed parsing and filtering, tonight's picks, citations in the AI note, the weekly refresh."""
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
+import json
+from unittest import mock
 import time
 
 import pytest
@@ -13,7 +16,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 
 from custom_components.sleep_climate.const import DOMAIN
 from custom_components.sleep_climate.engine import program, studies
-from custom_components.sleep_climate.studies import StudyLibrary, parse_gists
+from custom_components.sleep_climate.studies import StudyLibrary, parse_gists, read_all
 
 from .test_init import BED, START, fake_bed, mock_oura, switch_id
 
@@ -219,3 +222,29 @@ async def test_note_cites_tonights_studies(hass: HomeAssistant, setup_credential
     assert [r["t"] for r in phase.attributes["note_refs"]] == ["Okamoto-Mizuno & Mizuno 2012"]
     lib: StudyLibrary = hass.data[DOMAIN]["studies"]
     assert lib.data["cited"][e.entry_id] == {"22738673": "2026-11-18"}
+
+
+async def test_answer_read_to_the_end() -> None:
+    """PubMed's answers arrive in pieces: the whole answer is read, not just the first piece (12-01: every refresh
+    broke on cut-off JSON and the library stayed empty)."""
+    from aiohttp.streams import StreamReader
+
+    body = json.dumps({"esearchresult": {"idlist": [str(1000 + i) for i in range(30)]}}).encode()
+    stream = StreamReader(mock.Mock(_reading_paused=False), limit=2**16)
+
+    async def arrive() -> None:
+        for k in range(0, len(body), 100):
+            stream.feed_data(body[k:k + 100])
+            await asyncio.sleep(0)
+        stream.feed_eof()
+
+    feeder = asyncio.ensure_future(arrive())
+    got = await read_all(stream)
+    await feeder
+    assert json.loads(got)["esearchresult"]["idlist"][-1] == "1029"
+
+    big = StreamReader(mock.Mock(_reading_paused=False), limit=2**16)
+    big.feed_data(b"x" * 2000)
+    big.feed_eof()
+    with pytest.raises(ValueError):
+        await read_all(big, limit=1000)
