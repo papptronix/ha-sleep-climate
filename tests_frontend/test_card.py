@@ -194,3 +194,32 @@ def test_translations_fall_back_to_english(page):
     assert page.evaluate("__card.shadowRoot.querySelector('.k1t').textContent") == "Heute Nacht"
     assert page.evaluate("__card.shadowRoot.querySelector('.status').textContent").startswith("Tiefschlafstunden")
     assert page.evaluate("__card.shadowRoot.querySelector('.go').textContent") == "End tonight's program"
+
+
+def test_ai_night_badge_and_reasons(page):
+    """The AI program option: the AI's night has a badge on the card and the pop-up, and its reasons are listed."""
+    refs = [{"id": "18192289", "t": "Raymann et al. 2008", "u": "https://pubmed.ncbi.nlm.nih.gov/18192289/"}]
+    changes = [{"short": "Warmer late night", "why": "You woke 4 times after 3 AM.", "refs": refs}]
+    just_now = (NOW - dt.timedelta(seconds=2)).isoformat()  # the pop-up shows right after a start
+    setup(page, card=True, data=card_data(ai=True, ai_mode=True, summary="AI: warmer late", started=just_now,
+                                          note="Your late nights were restless, so it stays warmer [1].",
+                                          note_refs=refs, changes=changes))
+    page.clock.run_for(1500)
+    pop = f"{SHEET}.shadowRoot"
+    assert page.evaluate(f"{pop}.querySelector('h2 .aib').getAttribute('aria-label')") == "Designed by AI from your recent nights"
+    assert "AI's night" in page.evaluate(f"{pop}.querySelector('.key').innerText")
+    page.evaluate(f"{SHEET}.remove()")
+    root = "__card.shadowRoot"
+    assert page.evaluate(f"!!{root}.querySelector('h2 .aib')")
+    words = page.evaluate(f"{root}.querySelector('.words').innerText")
+    assert "stays warmer" in words and "You woke 4 times after 3 AM." in words and "Raymann et al. 2008" in words
+    assert page.evaluate(f"getComputedStyle({root}.querySelector('.aib')).animationName").startswith("sc-ai-flow")
+
+
+def test_ai_not_ready_says_why(page):
+    setup(page, card=True, data=card_data(ai=False, ai_mode=True, ai_fallback="the AI is still designing tonight"))
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")
+    assert not page.evaluate("!!__card.shadowRoot.querySelector('.aib')")
+    assert page.evaluate("__card.shadowRoot.querySelector('.aifb').innerText") == \
+        "AI program: the AI is still designing tonight, so your normal program runs."

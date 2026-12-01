@@ -40,8 +40,14 @@ class PlanSensor(SleepClimateEntity, SensorEntity):
         d = self.data.coordinator.data
         if not d:
             return None
-        return {**{k: d[k] for k in ("computed", "for_night", "steps", "changes", "facts", "mornings")},
-                "suggestions": self.data.runner.suggestions}
+        out = {**{k: d[k] for k in ("computed", "for_night", "steps", "changes", "facts", "mornings")},
+               "suggestions": self.data.runner.suggestions}
+        c = self.data.coordinator
+        if c.ai_mode:  # the AI program option: its latest design
+            a = c.ai or {}
+            out.update(ai_summary=a.get("summary"), ai_designed=a.get("computed"), ai_for_night=a.get("for_night"),
+                       ai_designing=c.ai_designing, ai_error=c.ai_error)
+        return out
 
 
 class PhaseSensor(SleepClimateEntity, SensorEntity):
@@ -72,7 +78,8 @@ class PhaseSensor(SleepClimateEntity, SensorEntity):
                 **{k: run[k] for k in ("summary", "started", "end", "kind", "plan_used", "schedule",
                                         "normal_schedule", "changes")},
                 "note": run.get("note"), "note_refs": run.get("note_refs") or [],
-                "note_pending": run.get("note_pending", False)}
+                "note_pending": run.get("note_pending", False), "ai": run.get("ai", False),
+                "ai_fallback": run.get("ai_fallback")}
 
 
 class EndSensor(SleepClimateEntity, SensorEntity):

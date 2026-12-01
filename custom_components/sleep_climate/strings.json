@@ -115,7 +115,7 @@
           "program": "Normal program",
           "mornings": "Mornings",
           "limits": "Limits",
-          "summary": "AI note and pop-up"
+          "summary": "AI and pop-up"
         }
       },
       "program": {
@@ -202,18 +202,20 @@
         }
       },
       "summary": {
-        "title": "AI note and pop-up",
-        "description": "When a program starts, a pop-up shows tonight's program on the phone or browser that started it. When an automation or a voice assistant starts it, the pop-up goes to the people picked below (everyone, if nobody is picked). Pick an AI task to add one or two sentences on what changes tonight and why; without one, the plan's own short lines are shown. Only tonight's plan is sent to the AI: the steps, the changes and their reasons, and the end time.",
+        "title": "AI and pop-up",
+        "description": "When a program starts, a pop-up shows tonight's program on the phone or browser that started it. When an automation or a voice assistant starts it, the pop-up goes to the people picked below (everyone, if nobody is picked). Pick an AI task to add one or two sentences on what changes tonight and why; without one, the plan's own short lines are shown. For the note, only tonight's plan is sent to the AI: the steps, the changes and their reasons, and the end time.\n\nAI program: instead of your normal program adjusted by the nightly rules, the AI designs the whole night (each step's temperature, fan and length) from your recent Oura nights and the study library, inside your limits, and explains why in the pop-up, marked with an AI badge. The night still ends at your Mornings wake-up. It needs an AI task, and it sends your last 14 nights' Oura numbers and sleep stages to that AI provider; Oura's API terms restrict giving Oura data to AI models. Without a design yet (or if it fails), your normal program runs.",
         "data": {
           "popup": "Pop-up when a program starts",
           "ai_task_entity": "AI task for the note (optional)",
-          "popup_people": "When an automation or voice assistant starts it, show the pop-up to"
+          "popup_people": "When an automation or voice assistant starts it, show the pop-up to",
+          "ai_program": "AI program: the AI designs the whole night"
         }
       }
     },
     "error": {
       "window": "The latest time must be after the earliest.",
-      "program": "The program doesn't add up: check each phase's temperature, fan and minutes."
+      "program": "The program doesn't add up: check each phase's temperature, fan and minutes.",
+      "ai_program_needs_task": "The AI program needs an AI task: pick one above."
     }
   },
   "selector": {

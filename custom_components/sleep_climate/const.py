@@ -26,6 +26,7 @@ CONF_FAN_MIN: Final = "fan_min"
 CONF_FAN_MAX: Final = "fan_max"
 CONF_LENGTH: Final = "length"
 CONF_AI_TASK: Final = "ai_task_entity"
+CONF_AI_PROGRAM: Final = "ai_program"  # the AI designs the whole night (engine/ai_program.py) instead of the program
 CONF_POPUP: Final = "popup"
 CONF_POPUP_PEOPLE: Final = "popup_people"
 CONF_ROOM_SENSOR: Final = "room_sensor"

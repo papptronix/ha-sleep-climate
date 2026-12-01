@@ -30,6 +30,7 @@ from .engine import studies
 _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
 RETRY = dt.timedelta(hours=12)  # after a failed refresh
+RETRY_EMPTY = dt.timedelta(hours=1)  # after a failed refresh while the library has never been filled
 PAUSE_S = 0.4  # between PubMed requests
 FETCH_CHUNK = 200
 GIST_BATCH = 8
@@ -62,7 +63,7 @@ class StudyLibrary:
     def due(self, now: dt.datetime) -> bool:
         """A PubMed refresh is due: never done or a week old, and not within 12 h of the last try."""
         tried = dt_util.parse_datetime(self.data["tried"]) if self.data.get("tried") else None
-        if tried and now - tried < RETRY:
+        if tried and now - tried < (RETRY if self.data.get("fetched") else RETRY_EMPTY):
             return False
         fetched = dt_util.parse_datetime(self.data["fetched"]) if self.data.get("fetched") else None
         return fetched is None or now - fetched >= dt.timedelta(days=studies.REFRESH_DAYS)
@@ -75,10 +76,10 @@ class StudyLibrary:
         return bool(self._gist_todo())
 
     # ---------- tonight ----------
-    def pick(self, entry_id: str, changes: list[dict[str, Any]], today: dt.date):
+    def pick(self, entry_id: str, changes: list[dict[str, Any]], today: dt.date, **kw: Any):
         library = {"papers": {pid: dict(p, finding=p.get("gist") or p["finding"])
                               for pid, p in self.data["papers"].items()}}
-        return studies.pick(library, changes, self.data["cited"].get(entry_id) or {}, today)
+        return studies.pick(library, changes, self.data["cited"].get(entry_id) or {}, today, **kw)
 
     async def async_cited(self, entry_id: str, ids: list[str], today: dt.date) -> None:
         if not ids:

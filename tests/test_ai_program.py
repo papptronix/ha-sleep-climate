@@ -1,0 +1,144 @@
+"""The AI program option: the AI designs the whole night (engine/ai_program.py, coordinator.py, runner.py)."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from homeassistant.core import HomeAssistant, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant_custom_component.common import async_mock_service
+
+from custom_components.sleep_climate.engine import ai_program, program
+
+from .test_init import entry, switch_id  # noqa: F401 - the fixture
+
+PROFILE = {"normal": program.preset("warm_air", "°F"), "unit": "°F", "temp_min": 66, "temp_max": 104,
+           "fan_min": 20, "fan_max": 50, "room_temp": 68.5}
+STUDIES = [{"id": "1", "t": "Raymann et al. 2008", "u": "https://pubmed.ncbi.nlm.nih.gov/18192289/", "kind": "trial",
+            "year": 2008, "title": "Skin deep", "finding": "Warmer skin cut wakefulness late in the night."},
+           {"id": "2", "t": "Tassi & Muzet 2000", "u": "https://pubmed.ncbi.nlm.nih.gov/12531174/", "kind": "review",
+            "year": 2000, "title": "Sleep inertia", "finding": "Waking from light sleep is less groggy."}]
+
+
+def answer(**over) -> str:
+    steps = {"warmup": {"temp": 102, "fan": 55, "minutes": 8}, "ease": {"temp": 91, "fan": 35, "minutes": 40},
+             "early": {"temp": 78, "fan": 30, "minutes": 200}, "late": {"temp": 84, "fan": 30},
+             "prewake": {"temp": 88, "fan": 30, "minutes": 35}, "wake": {"temp": 100, "fan": 50, "minutes": 10}}
+    data = {"summary": "Cooler deep sleep, warmer late", "steps": steps,
+            "reasons": [{"steps": ["late"], "short": "Warmer late night", "why": "You woke 4 times after 3 AM.",
+                         "cite": [1]},
+                        {"steps": ["prewake"], "short": "Gentler wake", "why": "You often wake from deep sleep.",
+                         "cite": [2, 9]}],
+            "note": "Your late nights were restless, so the bed stays warmer then [1], and wakes you gently [2]."}
+    data.update(over)
+    return json.dumps(data)
+
+
+def test_parse_keeps_a_good_design_inside_the_limits() -> None:
+    a = json.loads(answer())
+    a["steps"]["early"]["temp"] = 60        # below the 66 limit
+    a["steps"]["late"]["fan"] = 90          # above the night fan range
+    a["steps"]["early"]["minutes"] = 999    # too long
+    night = ai_program.parse("Here you go:\n```json\n" + json.dumps(a) + "\n```", PROFILE, STUDIES)
+    by = {s["key"]: s for s in night["steps"]}
+    assert [s["key"] for s in night["steps"]] == list(program.PHASES)
+    assert by["early"]["temp"] == 66 and by["late"]["fan"] == 50 and by["early"]["minutes"] == 300
+    assert by["warmup"]["fan"] == 55        # warm-up and wake may go above the night range
+    assert by["late"]["minutes"] is None and by["early"]["normal_temp"] == 80
+    assert night["summary"] == "Cooler deep sleep, warmer late"
+    assert [r["t"] for r in night["changes"][1]["refs"]] == ["Tassi & Muzet 2000"]  # [9] isn't a study
+    assert night["note"].endswith("[2].") and [r["id"] for r in night["note_refs"]] == ["1", "2"]
+
+
+def test_parse_celsius_rounds_to_half_degrees() -> None:
+    prof = dict(PROFILE, unit="°C", temp_min=19, temp_max=40, normal=program.preset("warm_air", "°C"))
+    steps = {k: dict(v, temp=26.3) for k, v in json.loads(answer())["steps"].items()}
+    night = ai_program.parse(answer(steps=steps), prof, STUDIES)
+    assert {s["temp"] for s in night["steps"]} == {26.5}
+
+
+@pytest.mark.parametrize("bad", ["no json here", answer(steps={"warmup": {"temp": 100, "minutes": 5}}),
+                                 answer(steps=dict(json.loads(answer())["steps"], early={"fan": 30, "minutes": 90}))])
+def test_parse_refuses_an_unusable_answer(bad: str) -> None:
+    with pytest.raises(ValueError):
+        ai_program.parse(bad, PROFILE, STUDIES)
+
+
+def test_prompt_has_the_nights_limits_and_studies() -> None:
+    import datetime as dt
+
+    start = dt.datetime(2026, 11, 30, 22, 30)
+    nights = [{"day": "2026-12-01", "start": start, "end": start + dt.timedelta(hours=8), "latency": 12, "total": 430,
+               "deep": 80, "rem": 100, "awake": 35, "late_awake": 20, "efficiency": 88, "hr": 55, "lowest_hr": 48,
+               "hrv": 52, "phases": "4422111122223333"}]
+    text = ai_program.prompt("Alex", nights, {"2026-12-01": {"temperature_deviation": 0.21}}, PROFILE, STUDIES, "en")
+    assert "66-104°F" in text and "fan 20-50%" in text and "temp +0.21" in text
+    assert "2026-12-01 from 22:30: 4422111122223333" in text and "[2] Tassi & Muzet 2000" in text
+    assert "The bedroom is 68.5°F now." in text
+
+
+def _bed_services(hass: HomeAssistant) -> None:
+    for svc in ("set_temperature", "set_fan_mode", "set_hvac_mode"):
+        async_mock_service(hass, "climate", svc)
+
+
+async def _ai_mode(hass: HomeAssistant, e) -> None:
+    hass.config_entries.async_update_entry(e, options={**e.options, "ai_task_entity": "ai_task.writer",
+                                                       "ai_program": True})
+    await hass.config_entries.async_reload(e.entry_id)  # as saving the settings does
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_ai_designs_the_night(hass: HomeAssistant, entry, hass_ws_client) -> None:  # noqa: F811
+    _bed_services(hass)
+    ai = async_mock_service(hass, "ai_task", "generate_data", supports_response=SupportsResponse.ONLY,
+                            response={"data": answer()})
+    await _ai_mode(hass, entry)
+    assert len(ai) == 1 and "design" in ai[0].data["task_name"]
+    assert "Their nights" in ai[0].data["instructions"]
+    plan = hass.states.get("sensor.sleep_climate_alex_tonight_s_plan")
+    assert plan.attributes["ai_summary"] == "Cooler deep sleep, warmer late"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(ai) == 1  # the note came with the design: no second call
+    phase = hass.states.get("sensor.sleep_climate_alex_phase")
+    assert phase.attributes["ai"] is True and phase.attributes["note_pending"] is False
+    assert phase.attributes["summary"].startswith("AI: Cooler deep sleep")
+    assert phase.attributes["note"].startswith("Your late nights were restless")
+    assert phase.attributes["schedule"][0]["temp"] == 102
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": switch_id(hass)})
+    run = (await client.receive_json())["result"]["run"]
+    assert run["ai"] is True and run["ai_mode"] is True and run["ai_fallback"] is None
+    assert [c["short"] for c in run["changes"]][:2] == ["Warmer late night", "Gentler wake"]
+    assert run["normal_schedule"][0]["temp"] == 100  # the sleeper's own program, for the chart
+    from custom_components.sleep_climate.const import DOMAIN
+
+    cited = hass.data[DOMAIN]["studies"].data["cited"][entry.entry_id]
+    assert run["note_refs"] and set(cited) == {r["id"] for r in run["note_refs"]}
+
+
+async def test_ai_failure_runs_the_normal_program(hass: HomeAssistant, entry) -> None:  # noqa: F811
+    _bed_services(hass)
+    async_mock_service(hass, "ai_task", "generate_data", supports_response=SupportsResponse.ONLY,
+                       raise_exception=HomeAssistantError("provider down"))
+    await _ai_mode(hass, entry)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    phase = hass.states.get("sensor.sleep_climate_alex_phase")
+    assert phase.attributes["ai"] is False and "provider down" in phase.attributes["ai_fallback"]
+    assert phase.attributes["schedule"][0]["temp"] == 100  # the normal warm-up
+    assert hass.states.get(switch_id(hass)).state == "on"
+
+
+async def test_ai_program_needs_an_ai_task(hass: HomeAssistant, entry) -> None:  # noqa: F811
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": True, "ai_program": True})
+    assert result["type"] == "form" and result["errors"] == {"ai_program": "ai_program_needs_task"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"popup": True, "ai_program": True, "ai_task_entity": "ai_task.writer"})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.options["ai_program"] is True

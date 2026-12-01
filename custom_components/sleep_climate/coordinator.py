@@ -1,7 +1,10 @@
 """Fetches the sleeper's Oura nights and works out tonight's plan."""
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
+import hashlib
+import json
 import logging
 from typing import Any
 
@@ -15,6 +18,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     BASELINE_DAYS,
+    CONF_AI_PROGRAM,
+    CONF_AI_TASK,
     CONF_FAN_MAX,
     CONF_FAN_MIN,
     CONF_LENGTH,
@@ -31,10 +36,12 @@ from .const import (
     UPDATE_MINUTES,
 )
 from .devices import ClimateBed
-from .engine import planner
+from .engine import ai_program, planner
 from .oura import OuraAuthError, OuraClient, OuraError
 
 _LOGGER = logging.getLogger(__name__)
+AI_TIMEOUT_S = 150  # the AI designing a night (a long answer)
+AI_FRESH = dt.timedelta(hours=36)  # an AI night older than this isn't used (the sleeper's own program runs)
 # The fields of an Oura sleep document the planner reads: the history is saved with just these (2 years of full
 # documents would be megabytes), so a restart doesn't read two years of nights from Oura again.
 SLEEP_KEYS = ("id", "day", "type", "bedtime_start", "bedtime_end", "sleep_phase_5_min", "latency", "deep_sleep_duration",
@@ -57,9 +64,15 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._wake: dict[str, Any] = {}
         self._wake_day: dt.date | None = None
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.oura")
+        # The AI-designed night (the AI program option): designed once a new Oura night is in, saved.
+        self._ai_store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.ai")
+        self.ai: dict[str, Any] | None = None
+        self.ai_error: str | None = None
+        self._ai_task: asyncio.Task | None = None
 
     async def async_load_history(self) -> None:
         """The Oura nights saved by the last run (today's full read, if it happened today)."""
+        self.ai = await self._ai_store.async_load()
         saved = await self._store.async_load()
         if not saved:
             return
@@ -135,4 +148,89 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._wake,
         )
         result["computed"] = dt_util.now().isoformat(timespec="seconds")
+        if self.ai_mode:
+            self._design_if_due(nights, {r["day"]: r for r in ready}, profile, today)
         return result
+
+    # ----- the AI program option -----
+    @property
+    def ai_mode(self) -> bool:
+        o = self.config_entry.options
+        return bool(o.get(CONF_AI_PROGRAM) and o.get(CONF_AI_TASK))
+
+    @property
+    def ai_designing(self) -> bool:
+        return bool(self._ai_task and not self._ai_task.done())
+
+    def ai_night(self, now: dt.datetime) -> dict[str, Any] | None:
+        """The AI-designed night to run now, if there is a recent one for the current settings."""
+        a = self.ai
+        if not (self.ai_mode and a and a.get("steps")):
+            return None
+        if now - dt_util.parse_datetime(a["computed"]) > AI_FRESH or a.get("settings") != self._settings_key():
+            return None
+        return a
+
+    def _settings_key(self) -> str:
+        """What the AI's design depends on besides the nights: a changed limit or program asks for a new design."""
+        p = self.profile()
+        keep = {k: p[k] for k in ("normal", "unit", "temp_min", "temp_max", "fan_min", "fan_max")}
+        return hashlib.sha1(json.dumps(keep, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+    def _design_if_due(self, nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]],
+                       profile: dict[str, Any], today: dt.date) -> None:
+        newest = nights[-1]["day"] if nights else None
+        key = f"{newest}|{self._settings_key()}"
+        if self.ai_designing or (self.ai and self.ai.get("key") == key):
+            return
+        if self.ai and self.ai.get("failed_key") == key and self.ai.get("failed_at") and \
+                dt_util.now() - dt_util.parse_datetime(self.ai["failed_at"]) < dt.timedelta(hours=2):
+            return  # it failed for this night lately: tried again in a while
+        self._ai_task = self.config_entry.async_create_background_task(
+            self.hass, self._design(nights, readiness, profile, today, key), f"{DOMAIN} AI night")
+
+    async def _design(self, nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]],
+                      profile: dict[str, Any], today: dt.date, key: str) -> None:
+        o = self.config_entry.options
+        try:
+            lib = self.hass.data[DOMAIN]["studies"]
+            found, _ = lib.pick(self.config_entry.entry_id, ai_program.study_asks(), today, per_change=1,
+                                limit=len(ai_program.STUDY_TOPICS))
+            text = ai_program.prompt(self.config_entry.title, nights, readiness, profile, found,
+                                     self.hass.config.language,
+                                     "heated air (BedJet)" if self.device.kind == "bedjet" else "a heated or cooled bed")
+            async with asyncio.timeout(AI_TIMEOUT_S):
+                resp = await self.hass.services.async_call(
+                    "ai_task", "generate_data",
+                    {"task_name": f"Sleep Climate {self.config_entry.title} night design",
+                     "entity_id": o[CONF_AI_TASK], "instructions": text},
+                    blocking=True, return_response=True)
+            data = (resp or {}).get("data") if isinstance(resp, dict) else None
+            night = ai_program.parse(data if isinstance(data, str) else "", profile, found)
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001 - the sleeper's own program runs instead
+            self.ai_error = str(err)[:200] or err.__class__.__name__
+            _LOGGER.warning("%s: the AI couldn't design tonight (%s); the normal program runs",
+                            self.config_entry.title, self.ai_error)
+            self.ai = dict(self.ai or {}, failed_key=key, failed_at=dt_util.now().isoformat(timespec="seconds"))
+            await self._ai_store.async_save(self.ai)
+            self.async_update_listeners()
+            return
+        self.ai_error = None
+        self.ai = dict(night, key=key, settings=self._settings_key(), studies=found,
+                       computed=dt_util.now().isoformat(timespec="seconds"),
+                       for_night=nights[-1]["day"] if nights else None)
+        await self._ai_store.async_save(self.ai)
+        _LOGGER.info("%s: the AI designed tonight: %s", self.config_entry.title, night["summary"])
+        self.async_update_listeners()
+
+    async def async_ai_ready(self, timeout: float) -> None:
+        """Wait (a little) for a design in progress, so a start right after a new night gets it."""
+        task = self._ai_task
+        if task and not task.done():
+            try:
+                async with asyncio.timeout(timeout):
+                    await asyncio.shield(task)
+            except (TimeoutError, Exception):  # noqa: BLE001 - started with what there is
+                pass

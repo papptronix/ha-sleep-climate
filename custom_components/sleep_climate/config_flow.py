@@ -27,6 +27,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_AI_PROGRAM,
     CONF_AI_TASK,
     CONF_CLIMATE,
     CONF_FAN_MAX,
@@ -287,22 +288,28 @@ class OptionsFlow(OptionsFlowWithReload):
     async def async_step_summary(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The pop-up when a program starts, and the optional AI-written note in it (and on the card)."""
         o = self.config_entry.options
+        errors: dict[str, str] = {}
         if user_input is not None:
-            new = {**o, CONF_POPUP: bool(user_input.get(CONF_POPUP, True))}
+            new = {**o, CONF_POPUP: bool(user_input.get(CONF_POPUP, True)),
+                   CONF_AI_PROGRAM: bool(user_input.get(CONF_AI_PROGRAM, False))}
             for k in (CONF_AI_TASK, CONF_POPUP_PEOPLE):
                 if user_input.get(k):
                     new[k] = user_input[k]
                 else:
                     new.pop(k, None)
-            return self.async_create_entry(data=new)
+            if new[CONF_AI_PROGRAM] and not new.get(CONF_AI_TASK):
+                errors[CONF_AI_PROGRAM] = "ai_program_needs_task"
+            else:
+                return self.async_create_entry(data=new)
         schema = {
             vol.Required(CONF_POPUP, default=o.get(CONF_POPUP, True)): BooleanSelector(),
             vol.Optional(CONF_POPUP_PEOPLE, description={"suggested_value": o.get(CONF_POPUP_PEOPLE)}): EntitySelector(
                 EntitySelectorConfig(domain="person", multiple=True)),
             vol.Optional(CONF_AI_TASK, description={"suggested_value": o.get(CONF_AI_TASK)}): EntitySelector(
                 EntitySelectorConfig(domain="ai_task")),
+            vol.Required(CONF_AI_PROGRAM, default=o.get(CONF_AI_PROGRAM, False)): BooleanSelector(),
         }
-        return self.async_show_form(step_id="summary", data_schema=vol.Schema(schema))
+        return self.async_show_form(step_id="summary", data_schema=vol.Schema(schema), errors=errors)
 
     async def async_step_limits(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         o = self.config_entry.options

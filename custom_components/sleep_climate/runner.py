@@ -47,6 +47,7 @@ _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
 STEP_ATTEMPTS = 3  # a step's command is tried this many times
 RETRY_S = 20  # seconds between tries
+AI_START_WAIT_S = 20  # a start while the AI is designing the night waits this long for it
 
 
 def _ampm(t: dt.datetime) -> str:
@@ -134,19 +135,34 @@ class NightRunner:
             # real differences (temperature, fan) show.
             normal_end = end
         summary = plan["summary"] if fresh else "Normal (no fresh Oura plan)"
+        # The AI program option: the AI's design of the whole night replaces the program and the nightly rules
+        # (coordinator.py, engine/ai_program.py); the end time still comes from the mornings.
+        ai = self.coordinator.ai_night(now) if self.coordinator.ai_mode else None
+        ai_fallback = None
+        if self.coordinator.ai_mode and not ai:
+            ai_fallback = ("the AI is still designing tonight" if self.coordinator.ai_designing
+                           else f"the AI couldn't design tonight ({self.coordinator.ai_error})" if self.coordinator.ai_error
+                           else "no AI design for your latest night yet")
+            summary += " · AI design not ready"
+        if ai:
+            steps = ai["steps"]
+            summary = f"AI: {ai['summary']}"
         if kind == "lie_in":
             summary += f" · lie-in until {_ampm(end)}"
         elif abs((end - normal_end).total_seconds()) > 60:
             summary += f" · until {_ampm(end)}"
-        changes = list(plan["changes"]) if fresh else []
+        changes = list(ai["changes"]) if ai else list(plan["changes"]) if fresh else []
         ch = (mornings.get(kind) or {}).get("change") if fresh else None
         if ch:
             tm = _ampm(end)
             changes.append(dict(ch, short=ch["short"].replace("{time}", tm), why=ch["why"].replace("{time}", tm)))
         # Tonight's studies (studies.py): the few that fit tonight's changes, for the note and each change's footnote.
-        found, numbers = self._studies().pick(self.entry.entry_id, changes, now.date())
-        changes = [dict(c, refs=[{"t": found[n - 1]["t"], "u": found[n - 1]["u"]} for n in nums] or c.get("refs") or [])
-                   for c, nums in zip(changes, numbers[:len(changes)], strict=True)]
+        if ai:  # the AI picked and cited its own studies
+            found = ai.get("studies") or []
+        else:
+            found, numbers = self._studies().pick(self.entry.entry_id, changes, now.date())
+            changes = [dict(c, refs=[{"t": found[n - 1]["t"], "u": found[n - 1]["u"]} for n in nums] or c.get("refs") or [])
+                       for c, nums in zip(changes, numbers[:len(changes)], strict=True)]
         if kind == "lie_in":  # said in the pop-up and the AI note (no studies: it's about the clock, not the climate)
             changes.append(lie_in_change(now, end, program.morning_end(mornings, now, length, ahead_min=0)[0]))
         return {
@@ -154,26 +170,35 @@ class NightRunner:
             "end": end.isoformat(),
             "kind": kind,
             "summary": summary,
-            "plan_used": fresh,
+            "plan_used": fresh or bool(ai),
+            "ai": bool(ai),
+            "ai_mode": self.coordinator.ai_mode,
+            "ai_fallback": ai_fallback,
+            "ai_designed": ai.get("computed") if ai else None,
             "schedule": program.schedule(steps, now, end),
             "normal_schedule": program.schedule(normal, now, normal_end),
             "changes": changes,
             "index": None,
             "started_by": None,
             "studies": found,
-            "note": None,
-            "note_refs": [],
+            "note": ai.get("note") if ai else None,  # the AI wrote it with the design
+            "note_refs": (ai.get("note_refs") or []) if ai else [],
             "note_pending": False,
         }
 
     async def async_start(self, context: Context | None = None) -> None:
         if self.running:
             return
+        if self.coordinator.ai_mode:
+            await self.coordinator.async_ai_ready(AI_START_WAIT_S)
         now = dt_util.now()
         self.run = self.preview(now)
         self.run["started_by"] = context.user_id if context else None
         ai = self.entry.options.get(CONF_AI_TASK)
-        self.run["note_pending"] = bool(ai) and self.hass.services.has_service("ai_task", "generate_data")
+        self.run["note_pending"] = (bool(ai) and not self.run.get("ai")
+                                    and self.hass.services.has_service("ai_task", "generate_data"))
+        if self.run.get("ai") and self.run.get("note_refs"):  # the AI night's cited studies: others get a turn later
+            await self._studies().async_cited(self.entry.entry_id, [r["id"] for r in self.run["note_refs"]], now.date())
         await self._store.async_save(self.run)
         self.hass.bus.async_fire(
             EVENT_STARTED,

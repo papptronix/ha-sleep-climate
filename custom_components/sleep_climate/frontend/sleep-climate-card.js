@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.4.4";
+const VERSION = "0.5.0";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -129,6 +129,8 @@ const STRINGS = {
     phase_warmup: "Warm-up", phase_ease: "Ease down", phase_early: "Deep-sleep hours", phase_late: "Late night",
     phase_prewake: "Before waking", phase_wake: "Wake",
     card_description: "Tonight's night program against your normal one, with the reasons, and the bed's controls.",
+    ai_badge_label: "Designed by AI from your recent nights", ai_tonight: "AI's night", ai_if_started_now: "AI's night if started now",
+    ai_fallback: "AI program: {reason}, so your normal program runs.",
   },
 };
 let LANG = "en";
@@ -142,6 +144,10 @@ function t(key, vars = {}) {
 const phaseName = (s) => (STRINGS[LANG]?.[`phase_${s.key}`] || STRINGS[String(LANG).split("-")[0]]?.[`phase_${s.key}`] || s.label);
 
 const NOTE_WAIT = 40e3;  // the AI note is waited for this long after a start
+
+// The AI program option: a night designed by the AI gets this badge (card title and pop-up).
+const SPARK = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6L12 22.5l-2.6-7.9L1.5 12l7.9-2.6z"/></svg>';
+const aiBadge = () => `<span class="aib" role="img" title="${t("ai_badge_label")}" aria-label="${t("ai_badge_label")}">${SPARK}<b>AI</b></span>`;
 
 const refLink = (r, text) => `<a href="${r.u}" target="_blank" rel="noopener">${text}</a>`;
 
@@ -157,6 +163,22 @@ function citedHtml(note, refs) {
 // What changes tonight, and why: the AI's note if there is one (citing tonight's studies), else the plan's own lines
 // with their studies underneath.
 function wordsHtml(run, { notePending } = {}) {
+  const fallback = run.ai_mode && !run.ai && run.ai_fallback
+    ? `<p class="muted aifb">${esc(t("ai_fallback", { reason: run.ai_fallback }))}</p>` : "";
+  return fallback + (run.ai ? aiWordsHtml(run) : planWordsHtml(run, { notePending }));
+}
+
+// An AI-designed night: the AI's note (citing its studies), then each of its reasons.
+function aiWordsHtml(run) {
+  const cited = run.note_refs || [];
+  const note = run.note ? `<p class="ai">${cited.length ? citedHtml(run.note, cited) : esc(run.note)}</p>` : "";
+  const list = (run.changes || []).map((c) => `<li>${esc(c.why || c.short)}${(c.refs || []).filter((r) => PUBMED.test(r.u))
+    .map((r) => ` ${refLink(r, `<span class="rf">${esc(r.t)}</span>`)}`).join("")}</li>`).join("");
+  const refs = cited.map((r, i) => (PUBMED.test(r.u) ? refLink(r, `${i + 1} ${esc(r.t)}`) : "")).filter(Boolean);
+  return note + (list ? `<ul class="ch aich">${list}</ul>` : "") + (refs.length ? `<p class="refs">${refs.join(" · ")}</p>` : "");
+}
+
+function planWordsHtml(run, { notePending } = {}) {
   const changes = run.changes || [];
   const seen = new Set();
   const refs = changes.flatMap((c) => c.refs || []).filter((r) => r && PUBMED.test(r.u) && !seen.has(r.u) && seen.add(r.u));
@@ -223,6 +245,26 @@ const STYLE = `
   ul.ch li { margin-bottom: 4px; }
   .muted { color: var(--secondary-text-color); font-size: 13px; margin: 8px 0 0; }
   .ai { font-size: 15px; line-height: 1.45; margin: 10px 0 0; }
+  /* The AI badge: a moving gradient, a glow and a sweep of light (still with reduced motion). */
+  .aib { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 3px; margin-left: 8px;
+         padding: 2px 8px 2px 6px; border-radius: 999px; vertical-align: 2px; color: #fff; font-size: 11px;
+         letter-spacing: .08em; line-height: 16px; white-space: nowrap;
+         background: linear-gradient(110deg, #7c3aed, #db2777, #f59e0b, #06b6d4, #7c3aed); background-size: 300% 100%;
+         box-shadow: 0 0 10px rgba(219, 39, 119, .55); animation: sc-ai-flow 3s linear infinite, sc-ai-glow 2s ease-in-out infinite; }
+  .aib b { font-weight: 800; }
+  .aib svg { animation: sc-ai-spin 4s linear infinite; }
+  .aib::after { content: ""; position: absolute; inset: 0; transform: translateX(-130%);
+                background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .7) 50%, transparent 70%);
+                animation: sc-ai-shine 2.6s ease-in-out infinite; }
+  @keyframes sc-ai-flow { to { background-position: 300% 0; } }
+  @keyframes sc-ai-glow { 50% { box-shadow: 0 0 18px rgba(124, 58, 237, .8); } }
+  @keyframes sc-ai-shine { 55%, 100% { transform: translateX(130%); } }
+  @keyframes sc-ai-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .aib, .aib::after, .aib svg { animation: none; } .aib::after { display: none; } }
+  .aich li { margin: 4px 0; }
+  .aich .rf { font-size: 11px; }
+  .aich a { color: var(--secondary-text-color); }
+  .aifb { margin: 8px 0 0; font-size: 13px; }
   .ai.wait { color: var(--secondary-text-color); animation: sc-pulse 1.4s ease-in-out infinite; }
   @keyframes sc-pulse { 50% { opacity: .45; } }
   .refs { font-size: 11px; line-height: 1.4; color: var(--secondary-text-color); margin: 6px 0 0; }
@@ -365,7 +407,7 @@ class SleepClimateCard extends HTMLElement {
     const tag = c.embedded ? "div" : "ha-card";
     this.shadowRoot.innerHTML = `<style>${STYLE}${sheet}</style>
       <${tag} class="hc">
-        <div class="top"><div class="t"><h2 class="name"></h2><div class="sub status"></div></div>
+        <div class="top"><div class="t"><h2><span class="name"></span><span class="aibw"></span></h2><div class="sub status"></div></div>
           <button class="gear" title="${t("settings")}" aria-label="${t("settings")}" hidden>${icon(MDI_COG, 22)}</button></div>
         <button class="go"></button>
         <div class="chartpart" ${c.chart === false ? "hidden" : ""}>
@@ -426,7 +468,9 @@ class SleepClimateCard extends HTMLElement {
     const shaded = steps(run.schedule).map((s) => [num(s.normal_temp), s.temp]).filter(([n, t]) => n !== null && n !== t);
     $(".kw").hidden = !shaded.some(([n, t]) => t > n);
     $(".kc").hidden = !shaded.some(([n, t]) => t < n);
-    $(".k1t").textContent = d.running ? t("tonight") : t("if_started_now");
+    $(".k1t").textContent = run.ai ? (d.running ? t("ai_tonight") : t("ai_if_started_now"))
+      : d.running ? t("tonight") : t("if_started_now");
+    $(".aibw").innerHTML = run.ai ? aiBadge() : "";
     this._drawChart();
     $(".words").innerHTML = wordsHtml(run, { notePending: notePending(d) });
     // While the AI note is on its way, look again shortly (its arrival also updates the phase sensor).
@@ -671,9 +715,9 @@ function openPopup(h, d) {
   const until = new Date(d.run.end).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
   root.innerHTML = `<style>${POPUP_STYLE}</style>
     <div class="back"><div class="pop" role="dialog" aria-label="${esc(t("started", { name: d.title }))}">
-      <h2>${esc(t("started", { name: d.title }))}</h2>
+      <h2>${esc(t("started", { name: d.title }))}${d.run.ai ? aiBadge() : ""}</h2>
       <div class="sub">${esc(t("until", { time: until }))}</div>
-      <div class="key"><span><i class="k1"></i>${t("tonight")}</span>${d.run.plan_used ? `<span><i class="k2"></i>${t("normal")}</span>` : ""}</div>
+      <div class="key"><span><i class="k1"></i>${d.run.ai ? t("ai_tonight") : t("tonight")}</span>${d.run.plan_used ? `<span><i class="k2"></i>${t("normal")}</span>` : ""}</div>
       ${chartSvg(d.run, { height: 130, lang, now: true })}
       <div class="words">${wordsHtml(d.run, { notePending: notePending(d) })}</div>
       <details class="steps"><summary>${t("tonights_steps")}</summary><table>${stepsHtml(d.run, d.unit, lang)}</table></details>
