@@ -173,8 +173,11 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _settings_key(self) -> str:
         """What the AI's design depends on besides the nights: a changed limit or program asks for a new design."""
-        p = self.profile()
-        keep = {k: p[k] for k in ("normal", "unit", "temp_min", "temp_max", "fan_min", "fan_max")}
+        # Only what the sleeper set: the bed's own limits come and go with its connection (an offline BedJet reports
+        # none), which mustn't throw away a good design.
+        o = self.config_entry.options
+        keep = {"normal": o[CONF_PROGRAM], "unit": self.hass.config.units.temperature_unit,
+                **{k: o.get(k) for k in (CONF_TEMP_MIN, CONF_TEMP_MAX, CONF_FAN_MIN, CONF_FAN_MAX)}}
         return hashlib.sha1(json.dumps(keep, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
     def _design_if_due(self, nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]],

@@ -51,6 +51,18 @@ def test_parse_keeps_a_good_design_inside_the_limits() -> None:
     assert night["note"].endswith("[2].") and [r["id"] for r in night["note_refs"]] == ["1", "2"]
 
 
+def test_bed_offline_limits_come_from_the_program() -> None:
+    """An offline bed reports no limits (12-01: an offline BedJet broke the design with float(None)): a range around
+    the sleeper's own program (its coolest 80 °F - 10, its warmest 100 °F + 5)."""
+    prof = dict(PROFILE, temp_min=None, temp_max=None)
+    assert ai_program.limits(prof) == (70.0, 105.0)
+    a = json.loads(answer())
+    a["steps"]["early"]["temp"] = 50
+    night = ai_program.parse(json.dumps(a), prof, STUDIES)
+    assert {s["key"]: s["temp"] for s in night["steps"]}["early"] == 70
+    assert "70-105°F" in ai_program.prompt("Alex", [], {}, prof, STUDIES, "en")
+
+
 def test_parse_celsius_rounds_to_half_degrees() -> None:
     prof = dict(PROFILE, unit="°C", temp_min=19, temp_max=40, normal=program.preset("warm_air", "°C"))
     steps = {k: dict(v, temp=26.3) for k, v in json.loads(answer())["steps"].items()}

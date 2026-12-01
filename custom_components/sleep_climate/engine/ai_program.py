@@ -61,6 +61,17 @@ studies like [2]>"}}
 Two to four reasons. Temperatures in {unit}. Write the words in this language: {language}."""
 
 
+def limits(profile: dict[str, Any]) -> tuple[float, float]:
+    """The coolest and warmest temperatures the AI may use: the sleeper's own limits, else the bed's; when neither is
+    known (the bed offline, nothing set), a range around the sleeper's own program (10 °F / 5 °C below its coolest,
+    5 °F / 3 °C above its warmest)."""
+    temps = [float(s["temp"]) for s in profile["normal"]]
+    below, above = (5, 3) if profile.get("unit") == "°C" else (10, 5)
+    lo = profile.get("temp_min")
+    hi = profile.get("temp_max")
+    return (float(lo) if lo is not None else min(temps) - below, float(hi) if hi is not None else max(temps) + above)
+
+
 def _clock(t: dt.datetime) -> str:
     return t.strftime("%H:%M")
 
@@ -102,9 +113,10 @@ def prompt(name: str, nights: list[dict[str, Any]], readiness: dict[str, dict[st
                       ("latency", "total", "deep", "rem", "awake", "late_awake", "hrv", "lowest_hr")) if base else "-"
     hyp = "\n".join(f"{n['day']} from {_clock(n['start'])}: {n['phases']}" for n in nights[-HYPNOGRAMS:] if n.get("phases"))
     room = profile.get("room_temp")
+    tmin, tmax = limits(profile)
     return PROMPT.format(
         name=name, device=device, unit=unit, language=language,
-        tmin=profile["temp_min"], tmax=profile["temp_max"],
+        tmin=f"{tmin:g}", tmax=f"{tmax:g}",
         fanlimits=(f"; fan {profile['fan_min']}-{profile['fan_max']}% during the night (warmup and wake may go up "
                    "to 100%)") if has_fan else "; this bed has no fan",
         fanv="<whole number>" if has_fan else "null",
@@ -148,7 +160,7 @@ def parse(text: str, profile: dict[str, Any], studies: list[dict[str, Any]]) -> 
     if not isinstance(raw, dict):
         raise ValueError("no steps")
     unit = profile.get("unit", "°F")
-    tmin, tmax = float(profile["temp_min"]), float(profile["temp_max"])
+    tmin, tmax = limits(profile)
     has_fan = profile.get("fan_min") is not None
     normal = {s["key"]: s for s in profile["normal"]}
     steps = []
