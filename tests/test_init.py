@@ -197,12 +197,16 @@ async def test_switch_off_turns_bed_off(hass: HomeAssistant, entry, freezer: Fro
 
 async def test_settings_menu(hass: HomeAssistant, entry) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] == "menu" and result["menu_options"] == ["program", "mornings", "limits", "summary"]
+    assert result["type"] == "menu" and result["menu_options"] == ["program", "mornings", "limits", "summary", "done"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     assert result["step_id"] == "program"
     keys = [str(k) for k in result["data_schema"].schema]
     assert keys == list(program.PHASES)
     result = await hass.config_entries.options.async_configure(result["flow_id"], BIORHYTHM)
+    # Back to the menu (HA's dialogs have no Back button), the change kept until Save and close
+    assert result["type"] == "menu" and "Unsaved changes" in result["description_placeholders"]["unsaved"]
+    assert entry.options["program"][1]["temp"] != 91
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     assert entry.options["program"][1]["temp"] == 91
@@ -226,6 +230,7 @@ async def test_no_fan_bed_program_form(hass: HomeAssistant, entry) -> None:
     assert [str(k) for k in early] == ["temp", "minutes"]
     no_fan = {k: {f: x for f, x in v.items() if f != "fan"} for k, v in BIORHYTHM.items()}
     result = await hass.config_entries.options.async_configure(result["flow_id"], no_fan)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     assert all(s["fan"] is None for s in entry.options["program"])
@@ -423,19 +428,44 @@ async def test_no_ai_no_note(hass: HomeAssistant, entry) -> None:
 
 
 async def test_summary_settings(hass: HomeAssistant, entry) -> None:
+    hass.states.async_set("ai_task.writer", "unknown")
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert "summary" in result["menu_options"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": False,
-                                                                                   "ai_task_entity": "ai_task.writer"})
+    schema = {str(k): k for k in result["data_schema"].schema}
+    assert schema["popup_to"].default() == "starter"  # the person who started it, by default
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "popup": False, "popup_to": "starter", "ai_task_entity": "ai_task.writer"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     assert entry.options["popup"] is False and entry.options["ai_task_entity"] == "ai_task.writer"
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": True})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": True, "popup_to": "people"})
+    assert result["errors"] == {"popup_people": "pick_people"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "popup": True, "popup_to": "people", "popup_people": ["person.sam"]})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
     await hass.async_block_till_done()
     assert "ai_task_entity" not in entry.options and entry.options["popup"] is True
+    assert entry.options["popup_to"] == "people" and entry.options["popup_people"] == ["person.sam"]
+
+
+async def test_ai_fields_greyed_without_ai(hass: HomeAssistant, entry) -> None:
+    """No AI task in Home Assistant: the AI fields are read-only, with a note on what to set up."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
+    assert "no AI is set up" in result["description_placeholders"]["ai_state"]
+    sel = {str(k): v for k, v in result["data_schema"].schema.items()}
+    assert sel["ai_program"].config.get("read_only") is True
+    assert sel["ai_task_entity"].config.get("read_only") is True
+    hass.states.async_set("ai_task.writer", "unknown")
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
+    assert result["description_placeholders"]["ai_state"] == ""
+    sel = {str(k): v for k, v in result["data_schema"].schema.items()}
+    assert not sel["ai_program"].config.get("read_only")
 
 
 async def test_started_by(hass: HomeAssistant, entry, hass_admin_user) -> None:

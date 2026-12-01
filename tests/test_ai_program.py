@@ -133,12 +133,16 @@ async def test_ai_failure_runs_the_normal_program(hass: HomeAssistant, entry) ->
 
 
 async def test_ai_program_needs_an_ai_task(hass: HomeAssistant, entry) -> None:  # noqa: F811
+    hass.states.async_set("ai_task.writer", "unknown")
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": True, "ai_program": True})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": True, "popup_to": "starter",
+                                                                                   "ai_program": True})
     assert result["type"] == "form" and result["errors"] == {"ai_program": "ai_program_needs_task"}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"popup": True, "ai_program": True, "ai_task_entity": "ai_task.writer"})
+        result["flow_id"], {"popup": True, "popup_to": "starter", "ai_program": True, "ai_task_entity": "ai_task.writer"})
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "done"})
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     assert entry.options["ai_program"] is True

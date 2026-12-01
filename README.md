@@ -11,8 +11,22 @@
 [![Browser tests](https://github.com/papptronix/ha-sleep-climate/actions/workflows/browser-tests.yml/badge.svg)](https://github.com/papptronix/ha-sleep-climate/actions/workflows/browser-tests.yml)
 
 
-A Home Assistant integration that runs your bed heater or cooler through a night program and adjusts it every night
-from your Oura ring.
+**Your bed's climate, tuned every night from your Oura ring.** For BedJet, Sleepme, Eight Sleep or any Home Assistant
+`climate` device.
+
+## Why Sleep Climate
+
+- 🌙 **One tap at bedtime.** Your whole night runs itself: warm-up, ease-down, deep sleep, late night, wake-up.
+- 💍 **Tuned by your ring.** Last night's Oura data adjusts tonight: warmer after restless nights, cooler when deep sleep runs short.
+- ⏰ **Wakes you at the right moment.** It ends at your alarm, or at the time your Oura history says you wake easiest.
+- 📚 **Backed by science.** Every change cites a peer-reviewed study, from a library kept fresh from PubMed.
+- ✨ **Optional AI program.** Let AI design your entire night from your recent sleep, with its reasons.
+- 📈 **See why.** A chart of tonight against your normal night, with a plain-language reason for each change.
+- 🧠 **Learns from you.** Keep adjusting a step and it offers to make that your normal.
+- 👥 **Two sleepers, two sides.** Each person gets their own ring, program and bed side.
+- 🔒 **Private.** Runs in your Home Assistant; your sleep data goes nowhere else unless you turn on an AI feature.
+
+## How it works
 
 You set a normal program once: a warm-up, an ease-down while you fall asleep, the deep-sleep hours, the late night,
 a warm-up before waking and a short wake burst. Each evening Sleep Climate compares your recent Oura nights with your
@@ -133,8 +147,12 @@ settings (admins). Any card can open the controls sheet with
 - **Mornings:** how weekdays and weekends end (below).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, and
   an optional bedroom temperature sensor.
-- **AI and pop-up:** the pop-up on or off, who sees it when an automation or a voice assistant starts the program
-  (everyone, unless you pick people), the AI task that writes the note (optional), and the AI program (optional).
+- **AI and pop-up:** the pop-up on or off, who sees it (the person who started it; for automations and voice
+  assistants, everyone or the people you pick), the AI task (optional) for the AI note and the AI program. Without an
+  AI task in Home Assistant the AI fields are greyed out.
+
+Each page brings you back to the menu (HA's settings dialogs have no Back button: submit a page unchanged to go back);
+choose **Save and close** to keep your changes.
 
 Changes apply from the next start; a program that is running carries on.
 

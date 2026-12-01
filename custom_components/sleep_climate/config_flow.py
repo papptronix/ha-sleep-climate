@@ -38,6 +38,7 @@ from .const import (
     CONF_NAME,
     CONF_POPUP,
     CONF_POPUP_PEOPLE,
+    CONF_POPUP_TO,
     CONF_PRESET,
     CONF_PROGRAM,
     CONF_ROOM_SENSOR,
@@ -253,22 +254,38 @@ class _TokenSession:
 
 
 class OptionsFlow(OptionsFlowWithReload):
-    """Settings: the normal program, how mornings end, and limits."""
+    """Settings: the normal program, how mornings end, limits, AI and pop-up.
+
+    HA's settings dialogs have no Back button, so each page goes back to the menu when submitted (unchanged = just
+    back), and "Save and close" saves all the changes at once (closing the dialog instead drops them)."""
+
+    _pending: dict[str, Any] | None = None
+
+    @property
+    def _o(self) -> dict[str, Any]:
+        return self._pending if self._pending is not None else dict(self.config_entry.options)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["program", "mornings", "limits", "summary"])
+        unsaved = self._pending is not None and self._pending != dict(self.config_entry.options)
+        return self.async_show_menu(step_id="init", menu_options=["program", "mornings", "limits", "summary", "done"],
+                                    description_placeholders={"unsaved": "Unsaved changes: choose Save and close to "
+                                                              "keep them." if unsaved else ""})
 
-    def _save(self, **changes: Any) -> ConfigFlowResult:
-        return self.async_create_entry(data={**self.config_entry.options, **changes})
+    async def async_step_done(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_create_entry(data=self._o)
+
+    async def _save(self, **changes: Any) -> ConfigFlowResult:
+        self._pending = {**self._o, **changes}
+        return await self.async_step_init()
 
     async def async_step_program(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        o = self.config_entry.options
+        o = self._o
         unit = self.hass.config.units.temperature_unit
         has_fan = _has_fan(self.hass, o[CONF_CLIMATE], o[CONF_PROGRAM])
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                return self._save(**{CONF_PROGRAM: _program(user_input, has_fan)})
+                return await self._save(**{CONF_PROGRAM: _program(user_input, has_fan)})
             except ValueError:
                 errors["base"] = "program"
         return self.async_show_form(
@@ -276,43 +293,60 @@ class OptionsFlow(OptionsFlowWithReload):
             description_placeholders={"name": self.config_entry.title})
 
     async def async_step_mornings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        o = self.config_entry.options
+        o = self._o
         errors: dict[str, str] = {}
         if user_input is not None:
             errors = _check_mornings(user_input)
             if not errors:
-                return self._save(**{CONF_MORNINGS: _mornings(user_input)})
+                return await self._save(**{CONF_MORNINGS: _mornings(user_input)})
         return self.async_show_form(step_id="mornings", data_schema=vol.Schema(_mornings_schema(o.get(CONF_MORNINGS))),
                                     errors=errors)
 
     async def async_step_summary(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The pop-up when a program starts, and the optional AI-written note in it (and on the card)."""
-        o = self.config_entry.options
+        """The pop-up when a program starts, the optional AI note, and the AI program. Without any AI task in Home
+        Assistant the AI fields are greyed out, with a note on what to set up."""
+        o = self._o
+        has_ai = bool(self.hass.states.async_entity_ids("ai_task"))
         errors: dict[str, str] = {}
         if user_input is not None:
             new = {**o, CONF_POPUP: bool(user_input.get(CONF_POPUP, True)),
-                   CONF_AI_PROGRAM: bool(user_input.get(CONF_AI_PROGRAM, False))}
+                   CONF_POPUP_TO: user_input.get(CONF_POPUP_TO) or "starter",
+                   CONF_AI_PROGRAM: bool(user_input.get(CONF_AI_PROGRAM, False)) and has_ai}
             for k in (CONF_AI_TASK, CONF_POPUP_PEOPLE):
                 if user_input.get(k):
                     new[k] = user_input[k]
                 else:
                     new.pop(k, None)
+            if new[CONF_POPUP_TO] == "starter":
+                new.pop(CONF_POPUP_PEOPLE, None)
+            elif not new.get(CONF_POPUP_PEOPLE):
+                errors[CONF_POPUP_PEOPLE] = "pick_people"
             if new[CONF_AI_PROGRAM] and not new.get(CONF_AI_TASK):
                 errors[CONF_AI_PROGRAM] = "ai_program_needs_task"
-            else:
-                return self.async_create_entry(data=new)
+            if not errors:
+                self._pending = new
+                return await self.async_step_init()
+            o = new
+        popup_to = o.get(CONF_POPUP_TO) or ("people" if o.get(CONF_POPUP_PEOPLE) else "starter")
         schema = {
             vol.Required(CONF_POPUP, default=o.get(CONF_POPUP, True)): BooleanSelector(),
+            vol.Required(CONF_POPUP_TO, default=popup_to): SelectSelector(SelectSelectorConfig(
+                options=["starter", "people"], translation_key="popup_to", mode=SelectSelectorMode.LIST)),
             vol.Optional(CONF_POPUP_PEOPLE, description={"suggested_value": o.get(CONF_POPUP_PEOPLE)}): EntitySelector(
                 EntitySelectorConfig(domain="person", multiple=True)),
             vol.Optional(CONF_AI_TASK, description={"suggested_value": o.get(CONF_AI_TASK)}): EntitySelector(
-                EntitySelectorConfig(domain="ai_task")),
-            vol.Required(CONF_AI_PROGRAM, default=o.get(CONF_AI_PROGRAM, False)): BooleanSelector(),
+                EntitySelectorConfig(domain="ai_task", read_only=not has_ai)),
+            vol.Required(CONF_AI_PROGRAM, default=bool(o.get(CONF_AI_PROGRAM)) and has_ai): BooleanSelector(
+                {"read_only": not has_ai}),
         }
-        return self.async_show_form(step_id="summary", data_schema=vol.Schema(schema), errors=errors)
+        return self.async_show_form(
+            step_id="summary", data_schema=vol.Schema(schema), errors=errors,
+            description_placeholders={"ai_state": "" if has_ai else (
+                "AI is greyed out: no AI is set up in Home Assistant yet. Add an AI provider with an AI task (OpenAI, "
+                "Anthropic, Google Gemini, Ollama, ...) under Settings > Devices & services, then come back here.\n\n")})
 
     async def async_step_limits(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        o = self.config_entry.options
+        o = self._o
         if user_input is not None:
             new = {**o, CONF_LENGTH: int(user_input[CONF_LENGTH])}
             if user_input.get(CONF_ROOM_SENSOR):
@@ -327,7 +361,8 @@ class OptionsFlow(OptionsFlowWithReload):
                     new[k] = _num(user_input[k])
                 else:
                     new.pop(k, None)
-            return self.async_create_entry(data=new)
+            self._pending = new
+            return await self.async_step_init()
         schema = {
             vol.Required(CONF_LENGTH, default=o.get(CONF_LENGTH, DEFAULT_LENGTH)): NumberSelector(
                 NumberSelectorConfig(min=240, max=720, step=5, unit_of_measurement="min", mode=NumberSelectorMode.BOX)),
