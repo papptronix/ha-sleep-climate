@@ -44,7 +44,7 @@ def ws_card(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         "index": run.get("index") if runner.running else None,
         "run": {k: run.get(k) for k in ("started", "end", "kind", "summary", "plan_used", "schedule", "normal_schedule",
                                         "changes", "note", "note_refs", "note_pending", "started_by", "ai",
-                                        "ai_mode", "ai_fallback", "ai_designed")},
+                                        "ai_mode", "ai_fallback", "ai_designed", "program_source")},
         "popup": entry.options.get(CONF_POPUP, True),
         # Who sees the pop-up when nobody in particular started the program (an automation, a voice assistant):
         # these people's logins, or everyone when none are picked.

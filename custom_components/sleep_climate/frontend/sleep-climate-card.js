@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.4";
+const VERSION = "0.6.5";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -135,6 +135,8 @@ const STRINGS = {
     card_description: "Tonight's night program against your normal one, with the reasons, and the bed's controls.",
     ai_badge_label: "Designed by AI from your recent nights", ai_tonight: "AI's night", ai_if_started_now: "AI's night if started now",
     ai_fallback: "AI biorhythm: {reason}, so your own biorhythm runs.",
+    your_biorhythm: "Your biorhythm", recommended: "Recommended", usual_night: "Your usual night",
+    pop_sub: "{name} · {length} · up at {time}", pop_sub_day: "{name} · {length} · until {time}",
   },
 };
 let LANG = "en";
@@ -175,6 +177,19 @@ function citedHtml(note, refs) {
     return links.length ? `<sup>${links.join(",")}</sup>` : "";
   });
 }
+
+// The pop-up's title: what tonight is (the AI's or the plan's own words), not just "started".
+function headline(run) {
+  const s = String(run.summary || "").replace(/^AI:\s*/, "").replace(/ · .*$/, "").trim();
+  if (!s || (!run.ai && (!run.plan_used || /^normal/i.test(s)))) return t("usual_night");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+const lengthText = (run) => {
+  const m = Math.round((ms(run.end) - ms(run.started)) / 60e3);
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+};
+// The dashed line: the sleeper's own program, unchanged ("Normal"); in AI mode, which one it is.
+const normalName = (run) => (run.ai ? (run.program_source === "recommended" ? t("recommended") : t("your_biorhythm")) : t("normal"));
 
 // What changes tonight, and why: the AI's note if there is one (citing tonight's studies), else the plan's own lines
 // with their studies underneath.
@@ -261,20 +276,22 @@ const STYLE = `
   ul.ch li { margin-bottom: 4px; }
   .muted { color: var(--secondary-text-color); font-size: 13px; margin: 8px 0 0; }
   .ai { font-size: 15px; line-height: 1.45; margin: 10px 0 0; }
-  /* The AI badge: a moving gradient, a glow and a sweep of light (still with reduced motion). */
+  /* The AI badge: polished gold with a slow sweep of light (still with reduced motion). */
   .aib { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 3px; margin-left: 8px;
-         padding: 2px 8px 2px 6px; border-radius: 999px; vertical-align: 2px; color: #fff; font-size: 11px;
+         padding: 2px 8px 2px 6px; border-radius: 999px; vertical-align: 2px; color: #3b2a05; font-size: 11px;
          letter-spacing: .08em; line-height: 16px; white-space: nowrap;
-         background: linear-gradient(110deg, #7c3aed, #db2777, #f59e0b, #06b6d4, #7c3aed); background-size: 300% 100%;
-         box-shadow: 0 0 10px rgba(219, 39, 119, .55); animation: sc-ai-flow 3s linear infinite, sc-ai-glow 2s ease-in-out infinite; }
+         background: linear-gradient(115deg, #8a6514 0%, #c9a227 22%, #f7e08a 45%, #fff6c8 50%, #e8c454 58%, #b8891c 80%, #8a6514 100%);
+         background-size: 220% 100%; border: 1px solid rgba(138, 101, 20, .55);
+         box-shadow: 0 0 8px rgba(212, 175, 55, .45), inset 0 1px 0 rgba(255, 255, 255, .6);
+         animation: sc-ai-flow 4s ease-in-out infinite alternate, sc-ai-glow 2.6s ease-in-out infinite; }
   .aib b { font-weight: 800; }
-  .aib svg { animation: sc-ai-spin 4s linear infinite; }
+  .aib svg { animation: sc-ai-spin 6s linear infinite; }
   .aib::after { content: ""; position: absolute; inset: 0; transform: translateX(-130%);
-                background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .7) 50%, transparent 70%);
-                animation: sc-ai-shine 2.6s ease-in-out infinite; }
-  @keyframes sc-ai-flow { to { background-position: 300% 0; } }
-  @keyframes sc-ai-glow { 50% { box-shadow: 0 0 18px rgba(124, 58, 237, .8); } }
-  @keyframes sc-ai-shine { 55%, 100% { transform: translateX(130%); } }
+                background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, .85) 50%, transparent 65%);
+                animation: sc-ai-shine 3.2s ease-in-out infinite; }
+  @keyframes sc-ai-flow { to { background-position: 100% 0; } }
+  @keyframes sc-ai-glow { 50% { box-shadow: 0 0 14px rgba(212, 175, 55, .75), inset 0 1px 0 rgba(255, 255, 255, .6); } }
+  @keyframes sc-ai-shine { 60%, 100% { transform: translateX(130%); } }
   @keyframes sc-ai-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .aib, .aib::after, .aib svg { animation: none; } .aib::after { display: none; } }
   .aich li { margin: 4px 0; }
@@ -427,7 +444,7 @@ class SleepClimateCard extends HTMLElement {
           <button class="gear" title="${t("settings")}" aria-label="${t("settings")}" hidden>${icon(MDI_COG, 22)}</button></div>
         <button class="go"></button>
         <div class="chartpart" ${c.chart === false ? "hidden" : ""}>
-        <div class="key"><span><i class="k1"></i><span class="k1t">${t("tonight")}</span></span><span class="kn"><i class="k2"></i>${t("normal")}</span>
+        <div class="key"><span><i class="k1"></i><span class="k1t">${t("tonight")}</span></span><span class="kn"><i class="k2"></i><span class="knt">${t("normal")}</span></span>
           <span class="kw"><i class="k3"></i>${t("warmer")}</span><span class="kc"><i class="k4"></i>${t("cooler")}</span></div>
         <div class="chart"></div>
         <div class="words"></div>
@@ -478,6 +495,7 @@ class SleepClimateCard extends HTMLElement {
     $(".gear").hidden = !(h && h.user && h.user.is_admin);
     const run = d.run;
     $(".kn").hidden = !run.plan_used;
+    $(".knt").textContent = normalName(run);
     const shaded = steps(run.schedule).map((s) => [num(s.normal_temp), s.temp]).filter(([n, t]) => n !== null && n !== t);
     $(".kw").hidden = !shaded.some(([n, t]) => t > n);
     $(".kc").hidden = !shaded.some(([n, t]) => t < n);
@@ -728,9 +746,9 @@ function openPopup(h, d) {
   const until = clock(d.run.end, lang);
   root.innerHTML = `<style>${POPUP_STYLE}</style>
     <div class="back"><div class="pop" role="dialog" aria-label="${esc(t("started", { name: d.title }))}">
-      <h2>${esc(t("started", { name: d.title }))}${d.run.ai ? aiBadge() : ""}</h2>
-      <div class="sub">${esc(t("until", { time: until }))}</div>
-      <div class="key"><span><i class="k1"></i>${d.run.ai ? t("ai_tonight") : t("tonight")}</span>${d.run.plan_used ? `<span><i class="k2"></i>${t("normal")}</span>` : ""}</div>
+      <h2>${esc(headline(d.run))}${d.run.ai ? aiBadge() : ""}</h2>
+      <div class="sub">${esc(t(["day", "lie_in"].includes(d.run.kind) ? "pop_sub_day" : "pop_sub", { name: d.title, length: lengthText(d.run), time: until }))}</div>
+      <div class="key"><span><i class="k1"></i>${d.run.ai ? t("ai_tonight") : t("tonight")}</span>${d.run.plan_used ? `<span><i class="k2"></i>${esc(normalName(d.run))}</span>` : ""}</div>
       ${chartSvg(d.run, { height: 130, lang, now: true })}
       <div class="words">${wordsHtml(d.run, { notePending: notePending(d) })}</div>
       <details class="steps"><summary>${t("tonights_steps")}</summary><table>${stepsHtml(d.run, d.unit, lang)}</table></details>

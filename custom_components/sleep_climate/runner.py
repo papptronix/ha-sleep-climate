@@ -27,6 +27,7 @@ from .const import (
     CONF_LENGTH,
     CONF_MORNINGS,
     CONF_PROGRAM,
+    CONF_PROGRAM_SOURCE,
     DEFAULT_LENGTH,
     DOMAIN,
     EVENT_FINISHED,
@@ -176,6 +177,7 @@ class NightRunner:
             "kind": kind,
             "summary": summary,
             "plan_used": fresh or bool(ai),
+            "program_source": o.get(CONF_PROGRAM_SOURCE) or "mine",  # the dashed line: your biorhythm or recommended
             "ai": bool(ai),
             "ai_mode": self.coordinator.ai_mode,
             "ai_fallback": ai_fallback,
