@@ -206,7 +206,8 @@ def test_ai_night_badge_and_reasons(page):
                                           note_refs=refs, changes=changes))
     page.clock.run_for(1500)
     pop = f"{SHEET}.shadowRoot"
-    assert page.evaluate(f"{pop}.querySelector('.pillrow .aib').getAttribute('aria-label')") == "Designed by AI from your recent nights"
+    label = page.evaluate(f"{pop}.querySelector('.pillrow .aib').getAttribute('aria-label')")
+    assert label == "Designed by AI from your recent nights"
     assert page.evaluate(f"{pop}.querySelector('.pillrow .aib').textContent") == "AI biorhythm"
     assert "AI's night" in page.evaluate(f"{pop}.querySelector('.key').innerText")
     assert "Your biorhythm" in page.evaluate(f"{pop}.querySelector('.key').innerText")  # the dashed line, named
