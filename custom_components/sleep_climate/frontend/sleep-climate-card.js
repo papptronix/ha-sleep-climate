@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.8";
+const VERSION = "0.6.9";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -111,7 +111,7 @@ const STRINGS = {
     normal_off: "normal off", writing: "Writing tonight's summary…",
     normal_tonight: "Your biorhythm tonight: nothing in your recent Oura data calls for a change.",
     normal_no_plan: "Your biorhythm (no fresh Oura plan).",
-    rec_tonight: "The recommended program tonight: nothing in your recent Oura data calls for a change.",
+    rec_tonight: "The recommended program, built from sleep research: a warm start to fall asleep, cooler deep-sleep hours, and a warm finish to wake you. Nothing in your recent Oura data calls for a change tonight.",
     rec_no_plan: "The recommended program (no fresh Oura plan).", rec_night: "The recommended night",
     cfg_entity: "Night program", cfg_name: "Name", cfg_controls: "Show the bed's controls",
     cfg_missing: "Pick a Sleep Climate night program switch (entity)",

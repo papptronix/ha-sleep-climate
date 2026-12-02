@@ -686,3 +686,22 @@ async def test_your_biorhythm_is_kept_while_recommended_runs(hass: HomeAssistant
     assert result["step_id"] == "biorhythm"
     defaults = {str(k): k.default() for k in result["data_schema"].schema["warmup"].schema.schema}
     assert defaults["temp"] == 102  # your own warm-up, not the recommended 100
+
+
+async def test_recommended_night_note_explains_its_shape(hass: HomeAssistant, entry) -> None:
+    """On the recommended program the AI note says what its shape does (with a study for each part), rather than
+    that tonight "matches" it."""
+    from homeassistant.core import SupportsResponse
+
+    for svc in ("set_temperature", "set_fan_mode", "set_hvac_mode"):
+        async_mock_service(hass, "climate", svc)
+    ai = async_mock_service(hass, "ai_task", "generate_data", response={"data": "A warm start helps you fall asleep [1]."},
+                            supports_response=SupportsResponse.ONLY)
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "ai_task_entity": "ai_task.writer",
+                                                           "program_source": "recommended"})
+    await hass.async_block_till_done()
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    text = ai[0].data["instructions"]
+    assert "what its shape does" in text and "say so in one sentence" not in text
+    assert "the recommended program (dashed)" in text and "[1]" in text and "[3]" in text  # studies for its parts

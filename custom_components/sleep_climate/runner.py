@@ -166,7 +166,11 @@ class NightRunner:
         if ai:  # the AI picked and cited its own studies
             found = ai.get("studies") or []
         else:
-            found, numbers = self._studies().pick(self.entry.entry_id, changes, now.date())
+            # The recommended program: also a study for each part of its shape (falling asleep, the deep-sleep
+            # hours, waking), so the note can say why it is shaped as it is.
+            shape = ([{"topics": [t], "why": "", "science": "", "short": ""} for t in ("ease", "early", "wake")]
+                     if o.get(CONF_PROGRAM_SOURCE) == "recommended" else [])
+            found, numbers = self._studies().pick(self.entry.entry_id, changes + shape, now.date())
             changes = [dict(c, refs=[{"t": found[n - 1]["t"], "u": found[n - 1]["u"]} for n in nums] or c.get("refs") or [])
                        for c, nums in zip(changes, numbers[:len(changes)], strict=True)]
         if kind == "lie_in":  # said in the pop-up and the AI note (no studies: it's about the clock, not the climate)
