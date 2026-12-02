@@ -3,7 +3,8 @@ test page, tests_frontend/page.html) with demo data: no real sleeper's nights.
 
   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python docs/make_screenshots.py
 
-Three screens: tonight's AI biorhythm pop-up, an Oura-adjusted night on your own biorhythm, and the bed's controls.
+Three screens: the card on a dashboard (a night adjusted from Oura), tonight's AI biorhythm pop-up, and the bed's
+controls.
 """
 from __future__ import annotations
 
@@ -20,12 +21,35 @@ import test_card as T  # noqa: E402  (card_data, setup, PAGE, SHEET, program)
 
 W, H, SCALE = 390, 844, 3
 DARK = """
-  body { background: #101317 !important; color: #e3e3e3; --primary-background-color: #101317;
+  body { background: #101317 !important; color: #e3e3e3; padding: 0 !important; --primary-background-color: #101317;
          --card-background-color: #1d2127; --primary-text-color: #e3e3e3; --secondary-text-color: #9aa0a6;
          --divider-color: rgba(255,255,255,.12); --primary-color: #5b8def; --text-primary-color: #fff; }
-  hui-tile-card { opacity: 0; }  /* still there to press and hold (the controls) */
-  #wrap { max-width: none; margin: 64px 0 0; }
+  hui-tile-card { position: absolute; top: 150px; left: 16px; opacity: 0; }  /* pressed and held for the controls */
+  #wrap { max-width: none; margin: 0 12px; }
+  .dash { pointer-events: none; font-family: system-ui, sans-serif; }
+  .dash .bar { height: 56px; margin-top: 44px; display: flex; align-items: center; gap: 14px; padding: 0 16px;
+               font-size: 20px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .dash .bar i { width: 22px; height: 3px; background: #9aa0a6; box-shadow: 0 -7px #9aa0a6, 0 7px #9aa0a6; }
+  .dash h3 { margin: 22px 16px 10px; font-size: 15px; font-weight: 500; color: #9aa0a6; }
+  .dash .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 12px; }
+  .dash .tile { background: #1d2127; border-radius: 14px; padding: 14px; font-size: 15px; }
+  .dash .tile small { display: block; color: #9aa0a6; font-size: 13px; margin-top: 3px; }
+  .dash .tile.on { background: #2a2420; }
 """
+# A plain Home Assistant dashboard behind the pop-ups: a header and a few tiles (not the Sleep Climate card, which looked
+# like a second pop-up behind the first).
+DASH = """<div class="dash"><div class="bar"><i></i>Home</div>
+  <h3>Bedtime</h3><div class="tiles"><div class="tile on">Alex's bed<small>On</small></div>
+  <div class="tile">Sam's bed<small>Off</small></div></div>
+  <h3>Climate</h3><div class="tiles"><div class="tile">Bedroom<small>67 °F · 45%</small></div>
+  <div class="tile">Thermostat<small>Heat · 68 °F</small></div></div>
+  <h3>Lights</h3><div class="tiles"><div class="tile">Bedside<small>Off</small></div>
+  <div class="tile">Hallway<small>10%</small></div></div></div>"""
+CARD_ONLY = """<div class="dash"><div class="bar"><i></i>Home</div><h3>Alex's bed</h3></div>"""
+BELOW_CARD = """<div class="dash"><h3>Climate</h3><div class="tiles"><div class="tile">Bedroom<small>67 °F · 45%</small></div>
+  <div class="tile">Thermostat<small>Heat · 68 °F</small></div></div>
+  <h3>Lights</h3><div class="tiles"><div class="tile">Bedside<small>Off</small></div>
+  <div class="tile">Hallway<small>10%</small></div></div></div>"""
 STUDIES = {
     "raymann": {"id": "18192289", "t": "Raymann et al. 2008", "u": "https://pubmed.ncbi.nlm.nih.gov/18192289/"},
     "haskell": {"id": "6165549", "t": "Haskell et al. 1981", "u": "https://pubmed.ncbi.nlm.nih.gov/6165549/"},
@@ -48,19 +72,37 @@ def screens(browser) -> list[bytes]:
     now = start + dt.timedelta(seconds=3)
     shots = []
 
-    def page(at=None):
+    def page(at=None, behind=DASH):
         ctx = browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=SCALE,
                                   timezone_id="America/Los_Angeles", color_scheme="dark")
         pg = ctx.new_page()
         pg.clock.install(time=at or now)
         pg.goto(T.PAGE)
         pg.add_style_tag(content=DARK)
+        pg.evaluate("(h) => document.body.insertAdjacentHTML('afterbegin', h)", behind)
         return ctx, pg
 
-    # 1. The AI biorhythm
+    adjusted = night({"late": (82, 30)}, start, end)
+    midnight = dt.datetime(2026, 11, 28, 1, 0, tzinfo=T.TZ)  # the deep-sleep hours
+    bed = dict(T.BED, attributes=dict(T.BED["attributes"], temperature=80, current_temperature=80.5))
+
+    # 1. The card on a dashboard: tonight (adjusted from last night's Oura data) against your biorhythm, and why
+    ctx, pg = page(at=midnight, behind=CARD_ONLY)
+    T.setup(pg, card={"controls": False}, states={**T.states(on=True), "climate.bed": bed},
+            data=T.card_data(started=start.isoformat(), program_source="mine", summary="Late night +2°",
+                             schedule=adjusted, changes=[{"short": "Late night +2°: restless late last night",
+                                                          "refs": [STUDIES["raymann"]]}]))
+    pg.clock.run_for(2500)
+    pg.evaluate(f"{T.SHEET} && {T.SHEET}.remove()")
+    pg.evaluate("(h) => document.getElementById('wrap').insertAdjacentHTML('afterend', h)", BELOW_CARD)
+    pg.clock.run_for(500)
+    shots.append(pg.screenshot())
+    ctx.close()
+
+    # 2. The AI biorhythm's pop-up at bedtime
     ctx, pg = page()
     refs = [STUDIES["haskell"], STUDIES["raymann"]]
-    T.setup(pg, card=True, data=T.card_data(
+    T.setup(pg, data=T.card_data(
         started=start.isoformat(), ai=True, ai_mode=True, program_source="mine",
         summary="AI: Cool deep sleep, calmer late night",
         schedule=night({"warmup": (98, 40), "ease": (88, 35), "early": (78, 35), "late": (79, 40), "prewake": (84, 30)},
@@ -77,27 +119,12 @@ def screens(browser) -> list[bytes]:
     shots.append(pg.screenshot())
     ctx.close()
 
-    # 2. Your biorhythm, adjusted from last night's Oura data
-    ctx, pg = page()
-    T.setup(pg, card=True, data=T.card_data(
-        started=start.isoformat(), program_source="mine", summary="Late night +2°",
-        schedule=night({"late": (82, 30)}, start, end),
-        note="You woke up 4 times after 3 AM last night with your skin no warmer than usual, so the late night runs "
-             "2° warmer with less air [1].",
-        note_refs=[STUDIES["raymann"]],
-        changes=[{"short": "Late night +2°: restless late last night", "refs": [STUDIES["raymann"]]}]))
-    pg.clock.run_for(1500)
-    pg.clock.run_for(1500)
-    shots.append(pg.screenshot())
-    ctx.close()
-
-    # 3. The bed's controls (press and hold the tile)
-    ctx, pg = page(at=dt.datetime(2026, 11, 28, 1, 0, tzinfo=T.TZ))  # mid-night: the deep-sleep hours
-    bed = dict(T.BED, attributes=dict(T.BED["attributes"], temperature=80, current_temperature=80.5))
-    T.setup(pg, card=True, states={**T.states(on=True), "climate.bed": bed},
+    # 3. The bed's controls (press and hold the tile), mid-night
+    ctx, pg = page(at=midnight)
+    T.setup(pg, states={**T.states(on=True), "climate.bed": bed},
             data=T.card_data(started=start.isoformat(), program_source="mine", summary="Late night +2°",
-                             schedule=night({"late": (82, 30)}, start, end)))
-    pg.mouse.move(100, 40)
+                             schedule=adjusted))
+    pg.mouse.move(100, 170)
     pg.mouse.down()
     pg.clock.run_for(150)
     pg.mouse.up()
@@ -135,8 +162,8 @@ def main() -> None:
     out = HERE / "screens.png"
     with sync_playwright() as p:
         b = p.webkit.launch()
-        ai, mine, controls = screens(b)
-        html = (FAN.replace("{L}", base64.b64encode(mine).decode()).replace("{M}", base64.b64encode(ai).decode())
+        card, ai, controls = screens(b)
+        html = (FAN.replace("{L}", base64.b64encode(card).decode()).replace("{M}", base64.b64encode(ai).decode())
                 .replace("{R}", base64.b64encode(controls).decode()))
         ctx = b.new_context(viewport={"width": 1600, "height": 1180}, device_scale_factor=1)
         pg = ctx.new_page()

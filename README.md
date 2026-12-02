@@ -14,7 +14,7 @@
 **Your bed's climate, tuned every night from your Oura ring.** For BedJet, Sleepme, Eight Sleep or any Home Assistant
 `climate` device.
 
-<p align="center"><img src="docs/screens.png" alt="Sleep Climate on a phone: a night adjusted from Oura, the AI biorhythm, and the bed's controls" width="800"></p>
+<p align="center"><img src="docs/screens.png" alt="Sleep Climate on a phone: the card on a dashboard (a night adjusted from Oura), the AI biorhythm pop-up, and the bed's controls" width="800"></p>
 
 ## Why Sleep Climate
 
