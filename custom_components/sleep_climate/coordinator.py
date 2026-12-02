@@ -42,12 +42,31 @@ from .oura import OuraAuthError, OuraClient, OuraError
 _LOGGER = logging.getLogger(__name__)
 AI_TIMEOUT_S = 150  # the AI designing a night (a long answer)
 AI_FRESH = dt.timedelta(hours=36)  # an AI night older than this isn't used (the sleeper's own program runs)
-AI_RETRY = dt.timedelta(hours=2)  # after a failed design, the next try for the same night (a start tries at once)
+# After a failed design, the next try for the same night: the next update (a start tries at once, and so does a new
+# version of the integration, which may have fixed the cause).
+AI_RETRY = dt.timedelta(minutes=30)
 # The fields of an Oura sleep document the planner reads: the history is saved with just these (2 years of full
 # documents would be megabytes), so a restart doesn't read two years of nights from Oura again.
 SLEEP_KEYS = ("id", "day", "type", "bedtime_start", "bedtime_end", "sleep_phase_5_min", "latency", "deep_sleep_duration",
               "rem_sleep_duration", "awake_time", "total_sleep_duration", "efficiency", "average_heart_rate",
               "lowest_heart_rate", "average_hrv")
+
+
+def _read_version() -> str:
+    from pathlib import Path
+
+    try:
+        return json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
+_VERSION = _read_version()  # read once, at import (not in the event loop)
+
+
+def _version() -> str:
+    """This integration's version (manifest.json)."""
+    return _VERSION
 
 
 class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -219,7 +238,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.ai_error = str(err)[:200] or err.__class__.__name__
             _LOGGER.warning("%s: the AI couldn't design tonight (%s); the normal program runs",
                             self.config_entry.title, self.ai_error)
-            self.ai = dict(self.ai or {}, failed_key=key, failed_at=dt_util.now().isoformat(timespec="seconds"))
+            self.ai = dict(self.ai or {}, failed_key=key, failed_at=dt_util.now().isoformat(timespec="seconds"),
+                           failed_version=_version())
             await self._ai_store.async_save(self.ai)
             self.async_update_listeners()
             return
@@ -238,8 +258,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None
         nights = self._ai_inputs[0]
         key = f"{nights[-1]['day'] if nights else None}|{self._settings_key()}"
-        if a.get("failed_key") != key or a.get("key") == key:
-            return None  # a newer night or other settings (tried at once), or it has worked since
+        if a.get("failed_key") != key or a.get("key") == key or a.get("failed_version") != _version():
+            return None  # a newer night, other settings or a new version (tried at once), or it has worked since
         return dt_util.parse_datetime(a["failed_at"]) + AI_RETRY
 
     async def async_design_now(self, timeout: float) -> None:

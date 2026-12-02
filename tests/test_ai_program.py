@@ -203,3 +203,16 @@ async def test_failed_design_says_when_it_tries_again(hass: HomeAssistant, entry
     await hass.async_block_till_done(wait_background_tasks=True)
     fallback = hass.states.get("sensor.sleep_climate_alex_phase").attributes["ai_fallback"]
     assert "provider down" in fallback and "it tries again at" in fallback
+
+
+async def test_a_new_version_retries_a_failed_design(hass: HomeAssistant, entry) -> None:  # noqa: F811
+    """A failure recorded by an older version (whose bug may be fixed) doesn't hold the next try."""
+    from custom_components.sleep_climate.const import DOMAIN  # noqa: F401
+    _bed_services(hass)
+    async_mock_service(hass, "ai_task", "generate_data", supports_response=SupportsResponse.ONLY,
+                       raise_exception=HomeAssistantError("provider down"))
+    await _ai_mode(hass, entry)
+    c = entry.runtime_data.coordinator
+    assert c.ai_retry_at() is not None
+    c.ai["failed_version"] = "0.0.1"
+    assert c.ai_retry_at() is None
