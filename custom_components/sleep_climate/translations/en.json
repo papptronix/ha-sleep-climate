@@ -224,7 +224,7 @@
       },
       "ai_confirm": {
         "title": "Send {name}'s sleep data to {provider}?",
-        "description": "⚠️ The AI biorhythm sends {name}'s sleep data to **{provider}** every day, so it can design the night:\n- the last 14 nights from Oura: bed and wake times, time to fall asleep, deep sleep, REM, time awake, efficiency, heart rate, HRV and body temperature;\n- the newest 3 nights' sleep stages, 5 minutes at a time;\n- the name you entered, your program, your limits and the bedroom temperature.\n\nIt leaves Home Assistant and is handled under {provider}'s own terms. Oura's API agreement also restricts giving Oura data to AI models. You can turn it off again any time under Night program.",
+        "description": "⚠️ The AI biorhythm sends {name}'s sleep data to **{provider}** every day, so it can design the night:\n- the last 14 nights from Oura: bed and wake times, time to fall asleep, deep sleep, REM, time awake, efficiency, heart rate, HRV and body temperature;\n- the newest 3 nights' sleep stages, 5 minutes at a time;\n- the name you entered, your program, your limits and the bedroom temperature.",
         "menu_options": {
           "ai_on": "Yes, send it and turn on the AI biorhythm",
           "init": "Cancel"
