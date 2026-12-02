@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.2";
+const VERSION = "0.6.3";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -60,9 +60,8 @@ function chartSvg(run, { width = 360, height = 150, lang, now = true } = {}) {
   const hours = (x1 - x0) / 3600e3, every = hours > 9 ? 3 : hours > 5 ? 2 : 1;
   const h0 = new Date(x0); h0.setMinutes(0, 0, 0);
   for (let t = h0.getTime() + 3600e3; t < x1; t += 3600e3) {
-    const d = new Date(t);
-    if (d.getHours() % every) continue;
-    const txt = d.toLocaleTimeString(lang, { hour: "numeric" }).replace(/\s?([AP])M$/i, (_, a) => a.toLowerCase());
+    if (houseHour(t) % every) continue;
+    const txt = clock(t, lang, { hour: "numeric" }).replace(/\s?([AP])M$/i, (_, a) => a.toLowerCase());
     svg += `<text x="${X(t)}" y="${height - 5}" class="ax" text-anchor="middle">${esc(txt)}</text>`;
   }
   // Each step that differs from normal: shaded between the two temperatures, with the difference.
@@ -139,7 +138,19 @@ const STRINGS = {
   },
 };
 let LANG = "en";
-const setLang = (h) => { LANG = (h && (h.locale?.language || h.language)) || navigator.language || "en"; };
+// Times are shown in the house's time zone (where the bed is), not the phone's: away from home a phone an hour ahead
+// showed "Until 7:45 AM" for a 6:45 AM wake-up (owner 12-01).
+let HOUSE_TZ;
+const setLang = (h) => {
+  LANG = (h && (h.locale?.language || h.language)) || navigator.language || "en";
+  if (h && h.config && h.config.time_zone) HOUSE_TZ = h.config.time_zone;
+};
+const clock = (t, lang, opts = { hour: "numeric", minute: "2-digit" }) => {
+  try { return new Date(t).toLocaleTimeString(lang, { ...opts, timeZone: HOUSE_TZ }); } catch (e) { return new Date(t).toLocaleTimeString(lang, opts); }
+};
+const houseHour = (t) => {
+  try { return Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: HOUSE_TZ }).format(new Date(t))); } catch (e) { return new Date(t).getHours(); }
+};
 function t(key, vars = {}) {
   const pick = (l) => STRINGS[l] && STRINGS[l][key];
   const text = pick(LANG) ?? pick(String(LANG).split("-")[0]) ?? STRINGS.en[key] ?? key;
@@ -203,7 +214,7 @@ function planWordsHtml(run, { notePending } = {}) {
 // Tonight's steps: label, start, temperature and fan, with the difference from normal.
 function stepsHtml(run, unit, lang, current = -1) {
   const unitStep = unit === "°C" ? 0.5 : 1;
-  const time = (t) => new Date(t).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
+  const time = (t) => clock(t, lang);
   return (run.schedule || []).map((s, i) => {
     const nt = num(s.normal_temp), dt = nt !== null && nt !== Number(s.temp) ? Number(s.temp) - nt : 0;
     const nf = num(s.normal_fan), df = nf !== null && s.fan !== null && nf !== Number(s.fan) ? Number(s.fan) - nf : 0;
@@ -452,7 +463,7 @@ class SleepClimateCard extends HTMLElement {
   }
 
   _lang() { return this._hass?.locale?.language || navigator.language; }
-  _time(t) { return new Date(t).toLocaleTimeString(this._lang(), { hour: "numeric", minute: "2-digit" }); }
+  _time(t) { return clock(t, this._lang()); }
 
   // The parts that change with the run (fetched): title, chart, changes, steps.
   _fill() {
@@ -714,7 +725,7 @@ function openPopup(h, d) {
   const root = host.attachShadow({ mode: "open" });
   setLang(h);
   const lang = h.locale?.language || navigator.language;
-  const until = new Date(d.run.end).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
+  const until = clock(d.run.end, lang);
   root.innerHTML = `<style>${POPUP_STYLE}</style>
     <div class="back"><div class="pop" role="dialog" aria-label="${esc(t("started", { name: d.title }))}">
       <h2>${esc(t("started", { name: d.title }))}${d.run.ai ? aiBadge() : ""}</h2>

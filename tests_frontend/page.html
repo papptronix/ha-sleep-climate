@@ -21,10 +21,10 @@
   window.__calls = [];
   window.__tileClicks = 0;
   window.__setup = (opts) => {
-    const { data, states, userId = "u1", card = false, language = "en", noteLater = null } = opts;
+    const { data, states, userId = "u1", card = false, language = "en", noteLater = null, timeZone = null } = opts;
     const started = Date.now();
     const hass = {
-      states, user: { id: userId, is_admin: true }, locale: { language },
+      states, user: { id: userId, is_admin: true }, locale: { language }, config: { time_zone: timeZone },
       entities: { [data.entities.night_program]: { platform: "sleep_climate" } },
       callWS: async (m) => {
         window.__calls.push(["ws", m]);

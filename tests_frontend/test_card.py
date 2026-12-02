@@ -223,3 +223,19 @@ def test_ai_not_ready_says_why(page):
     assert not page.evaluate("!!__card.shadowRoot.querySelector('.aib')")
     assert page.evaluate("__card.shadowRoot.querySelector('.aifb').innerText") == \
         "AI biorhythm: the AI is still designing tonight, so your own biorhythm runs."
+
+
+def test_times_are_the_houses(browser):
+    """Away from home, a phone an hour ahead (Denver) still shows the house's times (Los Angeles): the wake-up is at
+    6:45 AM, not 7:45 (owner 12-01)."""
+    ctx = browser.new_context(viewport={"width": 430, "height": 900}, timezone_id="America/Denver")
+    page = ctx.new_page()
+    page.clock.install(time=NOW)
+    page.goto(PAGE)
+    just_now = (NOW - dt.timedelta(seconds=2)).isoformat()
+    setup(page, data=card_data(started=just_now), timeZone="America/Los_Angeles")
+    page.clock.run_for(1500)
+    assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('.sub').textContent") == "Until 6:45 AM"
+    hours = page.evaluate(f"[...{SHEET}.shadowRoot.querySelectorAll('text.ax')].map(t => t.textContent).filter(t => /[ap]$/.test(t))")
+    assert hours[0] == "12a"  # the house's midnight, not the phone's 1a
+    ctx.close()

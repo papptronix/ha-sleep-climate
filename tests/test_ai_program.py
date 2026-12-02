@@ -170,3 +170,36 @@ async def test_choose_the_ai_biorhythm(hass: HomeAssistant, entry) -> None:  # n
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"popup": True, "popup_to": "starter"})
     assert result["errors"] == {"ai_task_entity": "ai_program_needs_task"}
+
+
+async def test_start_asks_the_ai_again_after_a_failure(hass: HomeAssistant, entry) -> None:  # noqa: F811
+    """The design failed (the AI was down): a start doesn't wait out the 2-hour retry, it asks again at once."""
+    _bed_services(hass)
+    calls = []
+
+    async def generate(call):
+        calls.append(call)
+        if len(calls) == 1:
+            raise HomeAssistantError("provider down")
+        return {"data": answer()}
+
+    hass.services.async_register("ai_task", "generate_data", generate, supports_response=SupportsResponse.ONLY)
+    await _ai_mode(hass, entry)
+    assert len(calls) == 1
+    phase = hass.states.get("sensor.sleep_climate_alex_phase")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(calls) == 2
+    phase = hass.states.get("sensor.sleep_climate_alex_phase")
+    assert phase.attributes["ai"] is True and phase.attributes["schedule"][0]["temp"] == 102
+
+
+async def test_failed_design_says_when_it_tries_again(hass: HomeAssistant, entry) -> None:  # noqa: F811
+    _bed_services(hass)
+    async_mock_service(hass, "ai_task", "generate_data", supports_response=SupportsResponse.ONLY,
+                       raise_exception=HomeAssistantError("provider down"))
+    await _ai_mode(hass, entry)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    fallback = hass.states.get("sensor.sleep_climate_alex_phase").attributes["ai_fallback"]
+    assert "provider down" in fallback and "it tries again at" in fallback

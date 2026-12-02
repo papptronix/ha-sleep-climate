@@ -42,6 +42,7 @@ from .oura import OuraAuthError, OuraClient, OuraError
 _LOGGER = logging.getLogger(__name__)
 AI_TIMEOUT_S = 150  # the AI designing a night (a long answer)
 AI_FRESH = dt.timedelta(hours=36)  # an AI night older than this isn't used (the sleeper's own program runs)
+AI_RETRY = dt.timedelta(hours=2)  # after a failed design, the next try for the same night (a start tries at once)
 # The fields of an Oura sleep document the planner reads: the history is saved with just these (2 years of full
 # documents would be megabytes), so a restart doesn't read two years of nights from Oura again.
 SLEEP_KEYS = ("id", "day", "type", "bedtime_start", "bedtime_end", "sleep_phase_5_min", "latency", "deep_sleep_duration",
@@ -69,6 +70,7 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.ai: dict[str, Any] | None = None
         self.ai_error: str | None = None
         self._ai_task: asyncio.Task | None = None
+        self._ai_inputs: tuple | None = None  # the last nights etc., for a design asked for at a start
 
     async def async_load_history(self) -> None:
         """The Oura nights saved by the last run (today's full read, if it happened today)."""
@@ -181,14 +183,14 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return hashlib.sha1(json.dumps(keep, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
     def _design_if_due(self, nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]],
-                       profile: dict[str, Any], today: dt.date) -> None:
+                       profile: dict[str, Any], today: dt.date, force: bool = False) -> None:
+        self._ai_inputs = (nights, readiness, profile, today)
         newest = nights[-1]["day"] if nights else None
         key = f"{newest}|{self._settings_key()}"
         if self.ai_designing or (self.ai and self.ai.get("key") == key):
             return
-        if self.ai and self.ai.get("failed_key") == key and self.ai.get("failed_at") and \
-                dt_util.now() - dt_util.parse_datetime(self.ai["failed_at"]) < dt.timedelta(hours=2):
-            return  # it failed for this night lately: tried again in a while
+        if not force and self.ai_retry_at() and dt_util.now() < self.ai_retry_at():
+            return  # it failed for this night lately: tried again in a while (or at a start)
         self._ai_task = self.config_entry.async_create_background_task(
             self.hass, self._design(nights, readiness, profile, today, key), f"{DOMAIN} AI night")
 
@@ -228,6 +230,24 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self._ai_store.async_save(self.ai)
         _LOGGER.info("%s: the AI designed tonight: %s", self.config_entry.title, night["summary"])
         self.async_update_listeners()
+
+    def ai_retry_at(self) -> dt.datetime | None:
+        """When a failed design for the current night is tried again by itself (None: it didn't fail)."""
+        a = self.ai or {}
+        if not a.get("failed_at") or not self._ai_inputs:
+            return None
+        nights = self._ai_inputs[0]
+        key = f"{nights[-1]['day'] if nights else None}|{self._settings_key()}"
+        if a.get("failed_key") != key or a.get("key") == key:
+            return None  # a newer night or other settings (tried at once), or it has worked since
+        return dt_util.parse_datetime(a["failed_at"]) + AI_RETRY
+
+    async def async_design_now(self, timeout: float) -> None:
+        """A start with the AI biorhythm on and no design for the latest night: ask for one now (even within the
+        retry wait after a failure) and wait for it a little (a design takes seconds)."""
+        if self.ai_mode and not self.ai_night(dt_util.now()) and not self.ai_designing and self._ai_inputs:
+            self._design_if_due(*self._ai_inputs, force=True)
+        await self.async_ai_ready(timeout)
 
     async def async_ai_ready(self, timeout: float) -> None:
         """Wait (a little) for a design in progress, so a start right after a new night gets it."""

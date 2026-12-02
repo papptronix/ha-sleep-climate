@@ -140,9 +140,14 @@ class NightRunner:
         ai = self.coordinator.ai_night(now) if self.coordinator.ai_mode else None
         ai_fallback = None
         if self.coordinator.ai_mode and not ai:
-            ai_fallback = ("the AI is still designing tonight" if self.coordinator.ai_designing
-                           else f"the AI couldn't design tonight ({self.coordinator.ai_error})" if self.coordinator.ai_error
-                           else "no AI design for your latest night yet")
+            retry = self.coordinator.ai_retry_at()
+            ai_fallback = (
+                "the AI is still designing tonight" if self.coordinator.ai_designing
+                else f"the AI couldn't design tonight ({self.coordinator.ai_error})"
+                + (f"; it tries again at {_ampm(dt_util.as_local(retry))}" if retry else "")
+                if self.coordinator.ai_error
+                else f"the AI's last try failed; it tries again at {_ampm(dt_util.as_local(retry))}" if retry
+                else "no AI design for your latest night yet")
             summary += " · AI design not ready"
         if ai:
             steps = ai["steps"]
@@ -190,7 +195,7 @@ class NightRunner:
         if self.running:
             return
         if self.coordinator.ai_mode:
-            await self.coordinator.async_ai_ready(AI_START_WAIT_S)
+            await self.coordinator.async_design_now(AI_START_WAIT_S)
         now = dt_util.now()
         self.run = self.preview(now)
         self.run["started_by"] = context.user_id if context else None
