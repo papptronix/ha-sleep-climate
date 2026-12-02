@@ -278,3 +278,14 @@ def test_long_title_keeps_the_pill_beside_it(page):
     els = f"[...{SHEET}.shadowRoot.querySelectorAll('h2 .tt, h2 .aib')]"
     tops = page.evaluate(f"{els}.map(e => Math.round(e.getBoundingClientRect().top / 10))")
     assert abs(tops[0] - tops[1]) <= 1  # one line
+
+
+def test_recommended_night_is_named(page):
+    """The recommended program is fixed: an unchanged night says so, and the dashed line is named after it."""
+    just_now = (NOW - dt.timedelta(seconds=2)).isoformat()
+    setup(page, data=card_data(started=just_now, program_source="recommended", summary="Normal", changes=[]))
+    page.clock.run_for(1500)
+    pop = f"{SHEET}.shadowRoot"
+    assert page.evaluate(f"{pop}.querySelector('h2 .tt').textContent") == "The recommended night"
+    assert "Recommended" in page.evaluate(f"{pop}.querySelector('.key').innerText")
+    assert "Normal" not in page.evaluate(f"{pop}.querySelector('.key').innerText")

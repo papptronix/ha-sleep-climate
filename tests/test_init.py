@@ -668,3 +668,21 @@ async def test_popup_people(hass: HomeAssistant, entry, hass_ws_client) -> None:
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": switch_id(hass)})
     assert (await client.receive_json())["result"]["popup_users"] == ["u-alex"]
+
+
+async def test_your_biorhythm_is_kept_while_recommended_runs(hass: HomeAssistant, entry) -> None:
+    """Choosing Recommended doesn't lose your own steps: choosing Your biorhythm again shows them."""
+    mine = [dict(s, temp=s["temp"] + 2) for s in program.preset("warm_air", "°F")]
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "program": mine, "program_source": "mine"})
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "recommended"})
+    await hass.async_block_till_done()
+    assert entry.options["program"][0]["temp"] == 100 and entry.options["my_program"][0]["temp"] == 102
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "mine"})
+    assert result["step_id"] == "biorhythm"
+    defaults = {str(k): k.default() for k in result["data_schema"].schema["warmup"].schema.schema}
+    assert defaults["temp"] == 102  # your own warm-up, not the recommended 100

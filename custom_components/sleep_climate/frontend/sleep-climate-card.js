@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.7";
+const VERSION = "0.6.8";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -109,8 +109,10 @@ const STRINGS = {
   en: {
     chart_label: "Tonight's temperatures", chart_label_vs: "Tonight's temperatures against the normal program",
     normal_off: "normal off", writing: "Writing tonight's summary…",
-    normal_tonight: "Your normal program tonight: nothing in your recent Oura data calls for a change.",
-    normal_no_plan: "Your normal program (no fresh Oura plan).",
+    normal_tonight: "Your biorhythm tonight: nothing in your recent Oura data calls for a change.",
+    normal_no_plan: "Your biorhythm (no fresh Oura plan).",
+    rec_tonight: "The recommended program tonight: nothing in your recent Oura data calls for a change.",
+    rec_no_plan: "The recommended program (no fresh Oura plan).", rec_night: "The recommended night",
     cfg_entity: "Night program", cfg_name: "Name", cfg_controls: "Show the bed's controls",
     cfg_missing: "Pick a Sleep Climate night program switch (entity)",
     settings: "Settings", close: "Close", cooler: "Cooler", warmer: "Warmer", less_fan: "Less fan", more_fan: "More fan",
@@ -185,7 +187,7 @@ function citedHtml(note, refs) {
 // The pop-up's title: what tonight is (the AI's or the plan's own words), not just "started".
 function headline(run) {
   let s = String(run.summary || "").replace(/^AI:\s*/, "").replace(/ · .*$/, "").trim();
-  if (!s || (!run.ai && (!run.plan_used || /^normal/i.test(s)))) return t("usual_night");
+  if (!s || (!run.ai && (!run.plan_used || /^normal/i.test(s)))) return t(run.program_source === "recommended" ? "rec_night" : "usual_night");
   if (s.length > 22 && s.includes(",")) s = s.split(",")[0].trim();  // short, so the mode pill fits beside it
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -197,7 +199,7 @@ function wakeText(run, lang) {
   return t("pop_sub", { start: clock(wake.start, lang), time: off });
 }
 // The dashed line: the sleeper's own program, unchanged ("Normal"); in AI mode, which one it is.
-const normalName = (run) => (run.ai ? (run.program_source === "recommended" ? t("recommended") : t("your_biorhythm")) : t("normal"));
+const normalName = (run) => (run.program_source === "recommended" ? t("recommended") : t("your_biorhythm"));
 
 // What changes tonight, and why: the AI's note if there is one (citing tonight's studies), else the plan's own lines
 // with their studies underneath.
@@ -231,7 +233,7 @@ function planWordsHtml(run, { notePending } = {}) {
   if (notePending) return `<p class="ai wait">${esc(t("writing"))}</p>`;
   return changes.length
     ? `<ul class="ch">${changes.map((c) => `<li>${esc(c.short || c.why)}</li>`).join("")}</ul>` + foot
-    : `<p class="muted">${esc(run.plan_used ? t("normal_tonight") : t("normal_no_plan"))}</p>`;
+    : `<p class="muted">${esc(t(`${run.program_source === "recommended" ? "rec" : "normal"}_${run.plan_used ? "tonight" : "no_plan"}`))}</p>`;
 }
 
 // Tonight's steps: label, start, temperature and fan, with the difference from normal.

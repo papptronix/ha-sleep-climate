@@ -108,3 +108,17 @@ def test_every_start_begins_with_the_warm_up(name):
         assert [s["key"] for s in sched] == [k for k in keys if k in {s["key"] for s in sched}], t
         assert sched[-1]["key"] == keys[-1], t
         t += dt.timedelta(minutes=5)
+
+
+def test_note_names_the_program_it_compares_with() -> None:
+    import datetime as dt
+
+    from custom_components.sleep_climate.summary import prompt
+
+    start = dt.datetime(2026, 11, 18, 22, 0, tzinfo=dt.UTC)
+    run = {"schedule": program.schedule(program.preset("warm_air", "°F"), start, start + dt.timedelta(hours=8)),
+           "normal_schedule": [], "end": (start + dt.timedelta(hours=8)).isoformat(), "changes": [], "plan_used": True,
+           "studies": [], "program_source": "recommended"}
+    text = prompt("Alex", run, "°F", "en")
+    assert "the recommended program (dashed)" in text and "normal program" not in text
+    assert "your biorhythm (dashed)" in prompt("Alex", dict(run, program_source="mine"), "°F", "en")

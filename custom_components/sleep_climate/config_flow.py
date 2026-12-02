@@ -40,6 +40,7 @@ from .const import (
     CONF_POPUP_PEOPLE,
     CONF_POPUP_TO,
     CONF_PRESET,
+    CONF_MY_PROGRAM,
     CONF_PROGRAM_SOURCE,
     CONF_PROGRAM,
     CONF_ROOM_SENSOR,
@@ -329,9 +330,12 @@ class OptionsFlow(OptionsFlow_):
                 return await self.async_step_biorhythm()
             if src == "recommended":
                 kind = o.get(CONF_PRESET) or _recommended(self.hass, o[CONF_CLIMATE])
+                mine = o.get(CONF_MY_PROGRAM) or (o[CONF_PROGRAM] if (o.get(CONF_PROGRAM_SOURCE) or "mine") == "mine"
+                                                  else None)  # your biorhythm, kept for when you come back to it
                 return await self._save("Night program", **{
                     CONF_PROGRAM: program.preset(kind, self.hass.config.units.temperature_unit), CONF_PRESET: kind,
-                    CONF_PROGRAM_SOURCE: "recommended", CONF_AI_PROGRAM: False})
+                    CONF_PROGRAM_SOURCE: "recommended", CONF_AI_PROGRAM: False,
+                    **({CONF_MY_PROGRAM: mine} if mine else {})})
             if src == "ai" and ai_tasks:
                 self._ai_task = o.get(CONF_AI_TASK) if o.get(CONF_AI_TASK) in ai_tasks else ai_tasks[0]
                 if o.get(CONF_AI_PROGRAM):
@@ -370,9 +374,12 @@ class OptionsFlow(OptionsFlow_):
                 errors["base"] = "program"
             else:
                 return await self._save("Your biorhythm", **{CONF_PROGRAM: steps, CONF_PROGRAM_SOURCE: "mine",
-                                                             CONF_AI_PROGRAM: False})
+                                                             CONF_MY_PROGRAM: steps, CONF_AI_PROGRAM: False})
+        # Coming back from the recommended program: your own steps, as you left them.
+        shown = (o[CONF_PROGRAM] if (o.get(CONF_PROGRAM_SOURCE) or "mine") == "mine"
+                 else o.get(CONF_MY_PROGRAM) or o[CONF_PROGRAM])
         return self.async_show_form(
-            step_id="biorhythm", data_schema=vol.Schema(_program_schema(o[CONF_PROGRAM], unit, has_fan)),
+            step_id="biorhythm", data_schema=vol.Schema(_program_schema(shown, unit, has_fan)),
             errors=errors, description_placeholders={"name": self.config_entry.title})
 
     async def async_step_mornings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

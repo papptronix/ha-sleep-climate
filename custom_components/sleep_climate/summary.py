@@ -13,20 +13,21 @@ from homeassistant.util import dt as dt_util
 from .engine.studies import prompt_lines
 
 PROMPT = """You write the caption above a small chart in {name}'s Home Assistant app, shown once when their bed's \
-night program starts. The chart has two lines: the normal program (dashed) and tonight's (solid).
+night program starts. The chart has two lines: {base} (dashed) and tonight's (solid).
 
-In one or two short sentences (45 words at most), say what is different tonight from normal (temperature, fan, \
-timing) and why, from the reasons below. Talk to {name} directly ("you"). Plain words, temperatures in {unit}, times \
-like 8:40 AM. No greeting, no emoji, no markdown, no numbers you weren't given. If tonight is the same as normal, say \
-so in one sentence. Write in this language: {language}.
+In one or two short sentences (45 words at most), say what is different tonight from {base} (temperature, fan, \
+timing) and why, from the reasons below. Call it {base}, not "normal". Talk to {name} directly ("you"). \
+Plain words, temperatures in {unit}, times \
+like 8:40 AM. No greeting, no emoji, no markdown, no numbers you weren't given. If tonight is the same as {base}, \
+say so in one sentence. Write in this language: {language}.
 
 Back the why with the studies listed at the end: put what a study found in your own plain words where it fits a \
 reason, followed by its number in square brackets, like "since a cooler bed brings deeper sleep [2]". Cite one or \
 two studies, three at most, and only for something the study's finding says; don't name the authors.
 
-Tonight (step: from-to, temperature, fan; normal in brackets):
+Tonight (step: from-to, temperature, fan; {base} in brackets):
 {steps}
-Tonight ends at {end}; the normal program would end at {normal_end}.
+Tonight ends at {end}; {base} would end at {normal_end}.
 Reasons for tonight's changes, from {name}'s Oura ring:
 {reasons}
 {studies}"""
@@ -38,6 +39,7 @@ def _clock(iso: str) -> str:
 
 def prompt(name: str, run: dict[str, Any], unit: str, language: str) -> str:
     """The instructions for the AI, from a run (NightRunner.preview's result)."""
+    base = "the recommended program" if run.get("program_source") == "recommended" else "your biorhythm"
     lines = []
     for s in run["schedule"]:
         fan = f", fan {s['fan']}%" if s.get("fan") is not None else ""
@@ -48,13 +50,13 @@ def prompt(name: str, run: dict[str, Any], unit: str, language: str) -> str:
     normal_end = run["normal_schedule"][-1]["end"] if run.get("normal_schedule") else run["end"]
     reasons = [f"- {c.get('why') or c.get('short')}" for c in run.get("changes") or []]
     if not run.get("plan_used"):  # a lie-in is still said (it's about the start time, not the Oura data)
-        reasons = ["- none: no recent Oura data, so the normal program runs"] + [
+        reasons = [f"- none: no recent Oura data, so {base} runs as it is"] + [
             f"- {c['why']}" for c in run.get("changes") or [] if c.get("key") == "lie_in"]
     found = run.get("studies") or []
     cited = (("Studies (number, who, what kind, what it found):\n" + prompt_lines(found)) if found
              else "No studies tonight: don't cite any.")
-    return PROMPT.format(name=name, unit=unit, language=language, steps="\n".join(lines), end=_clock(run["end"]),
-                         normal_end=_clock(normal_end), reasons="\n".join(reasons) or "- none: normal program",
+    return PROMPT.format(name=name, unit=unit, language=language, base=base, steps="\n".join(lines), end=_clock(run["end"]),
+                         normal_end=_clock(normal_end), reasons="\n".join(reasons) or f"- none: {base} as it is",
                          studies=cited)
 
 
