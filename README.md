@@ -40,7 +40,7 @@ temperature and sleep. The program always ends at your wake-up time, which can a
 | Device | How | Notes |
 |---|---|---|
 | **BedJet** (via [ha-bedjet](https://github.com/natekspencer/ha-bedjet)) | built-in adapter | Fan speed per step; keeps the BedJet's own run timer ahead of the program |
-| **Sleepme Dock Pro / ChiliPad** | any `climate` entity | Use the "Cooling pad" starting program |
+| **Sleepme Dock Pro / ChiliPad** | any `climate` entity | Gets the cooled-pad recommended program automatically |
 | **Eight Sleep** (via a climate wrapper such as [ha-eight-sleep-climate](https://github.com/amosyuen/ha-eight-sleep-climate)) | any `climate` entity | |
 | Anything else with a `climate` entity | generic adapter | Sets the HVAC mode and target temperature, plus fan speed if its fan modes are percentages |
 
