@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.6";
+const VERSION = "0.6.7";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -184,8 +184,9 @@ function citedHtml(note, refs) {
 
 // The pop-up's title: what tonight is (the AI's or the plan's own words), not just "started".
 function headline(run) {
-  const s = String(run.summary || "").replace(/^AI:\s*/, "").replace(/ · .*$/, "").trim();
+  let s = String(run.summary || "").replace(/^AI:\s*/, "").replace(/ · .*$/, "").trim();
   if (!s || (!run.ai && (!run.plan_used || /^normal/i.test(s)))) return t("usual_night");
+  if (s.length > 22 && s.includes(",")) s = s.split(",")[0].trim();  // short, so the mode pill fits beside it
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 // The pop-up's subtitle: when it wakes you (the wake step's warm burst) and when the bed goes off.
@@ -731,8 +732,10 @@ const POPUP_STYLE = STYLE + `
          box-sizing: border-box; font-family: var(--ha-font-family-body, system-ui, sans-serif); }
   @media (min-width: 600px) { .back { align-items: center; } .pop { border-radius: 20px; } }
   .pop h2 { margin: 0 0 2px; }
-  .pillrow { margin: 0 0 8px; line-height: 0; }
-  .pillrow .mode { margin-left: 0; }
+  /* Title and mode pill on one line: a long title ends in "…" rather than pushing the pill down. */
+  .ttl { display: flex; align-items: center; gap: 10px; }
+  .ttl .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ttl .mode { flex: none; margin-left: 0; vertical-align: 0; }
   .pop .ok { display: block; width: 100%; margin-top: 14px; padding: 11px; border: 0; border-radius: 12px; font: inherit;
              font-size: 15px; font-weight: 600; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); cursor: pointer; }
 `;
@@ -758,8 +761,7 @@ function openPopup(h, d) {
   const until = clock(d.run.end, lang);
   root.innerHTML = `<style>${POPUP_STYLE}</style>
     <div class="back"><div class="pop" role="dialog" aria-label="${esc(t("started", { name: d.title }))}">
-      <div class="pillrow">${modePill(d.run)}</div>
-      <h2>${esc(headline(d.run))}</h2>
+      <h2 class="ttl"><span class="tt">${esc(headline(d.run))}</span>${modePill(d.run)}</h2>
       <div class="sub">${esc(wakeText(d.run, lang))}</div>
       <div class="key"><span><i class="k1"></i>${d.run.ai ? t("ai_tonight") : t("tonight")}</span>${d.run.plan_used ? `<span><i class="k2"></i>${esc(normalName(d.run))}</span>` : ""}</div>
       ${chartSvg(d.run, { height: 130, lang, now: true })}

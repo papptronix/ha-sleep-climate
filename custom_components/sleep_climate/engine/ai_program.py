@@ -51,7 +51,7 @@ Studies you may cite by number:
 
 Design tonight from what their data shows (when deep sleep and wakefulness happen, heart rate and HRV, body \
 temperature) and what the studies found. Answer with JSON only, no other text:
-{{"summary": "<what tonight is, at most 6 words>",
+{{"summary": "<what tonight is in 2 to 4 words, like Cooler deep sleep>",
  "steps": {{"warmup": {{"temp": <number>, "fan": {fanv}, "minutes": <whole number>}}, "ease": {{...}}, \
 "early": {{...}}, "late": {{"temp": <number>, "fan": {fanv}}}, "prewake": {{...}}, "wake": {{...}}}},
  "reasons": [{{"steps": ["<phase>", ...], "short": "<at most 12 words>", "why": "<one or two plain sentences, from \
