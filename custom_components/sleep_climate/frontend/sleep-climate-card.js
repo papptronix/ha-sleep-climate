@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.5";
+const VERSION = "0.6.6";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -136,7 +136,8 @@ const STRINGS = {
     ai_badge_label: "Designed by AI from your recent nights", ai_tonight: "AI's night", ai_if_started_now: "AI's night if started now",
     ai_fallback: "AI biorhythm: {reason}, so your own biorhythm runs.",
     your_biorhythm: "Your biorhythm", recommended: "Recommended", usual_night: "Your usual night",
-    pop_sub: "{name} · {length} · up at {time}", pop_sub_day: "{name} · {length} · until {time}",
+    pop_sub: "Wakes you at {start} · off at {time}", pop_sub_off: "Off at {time}",
+    mode_ai: "AI biorhythm", mode_mine: "Your biorhythm", mode_recommended: "Recommended",
   },
 };
 let LANG = "en";
@@ -165,7 +166,10 @@ const NOTE_WAIT = 40e3;  // the AI note is waited for this long after a start
 
 // The AI program option: a night designed by the AI gets this badge (card title and pop-up).
 const SPARK = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6L12 22.5l-2.6-7.9L1.5 12l7.9-2.6z"/></svg>';
-const aiBadge = () => `<span class="aib" role="img" title="${t("ai_badge_label")}" aria-label="${t("ai_badge_label")}">${SPARK}<b>AI</b></span>`;
+// The mode pill on the titles: which program tonight is; gold only for the AI biorhythm.
+const modePill = (run) => (run.ai
+  ? `<span class="mode aib" role="img" title="${t("ai_badge_label")}" aria-label="${t("ai_badge_label")}">${SPARK}<b>${t("mode_ai")}</b></span>`
+  : `<span class="mode">${esc(run.program_source === "recommended" ? t("mode_recommended") : t("mode_mine"))}</span>`);
 
 const refLink = (r, text) => `<a href="${r.u}" target="_blank" rel="noopener">${text}</a>`;
 
@@ -184,10 +188,13 @@ function headline(run) {
   if (!s || (!run.ai && (!run.plan_used || /^normal/i.test(s)))) return t("usual_night");
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-const lengthText = (run) => {
-  const m = Math.round((ms(run.end) - ms(run.started)) / 60e3);
-  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
-};
+// The pop-up's subtitle: when it wakes you (the wake step's warm burst) and when the bed goes off.
+function wakeText(run, lang) {
+  const wake = (run.schedule || []).find((s) => s.key === "wake");
+  const off = clock(run.end, lang);
+  if (!wake || ["day", "lie_in"].includes(run.kind)) return t("pop_sub_off", { time: off });
+  return t("pop_sub", { start: clock(wake.start, lang), time: off });
+}
 // The dashed line: the sleeper's own program, unchanged ("Normal"); in AI mode, which one it is.
 const normalName = (run) => (run.ai ? (run.program_source === "recommended" ? t("recommended") : t("your_biorhythm")) : t("normal"));
 
@@ -285,6 +292,9 @@ const STYLE = `
          box-shadow: 0 0 8px rgba(212, 175, 55, .45), inset 0 1px 0 rgba(255, 255, 255, .6);
          animation: sc-ai-flow 4s ease-in-out infinite alternate, sc-ai-glow 2.6s ease-in-out infinite; }
   .aib b { font-weight: 800; }
+  .mode:not(.aib) { display: inline-flex; align-items: center; margin-left: 8px; padding: 2px 9px; border-radius: 999px;
+                    vertical-align: 2px; font-size: 11px; line-height: 16px; letter-spacing: .02em; white-space: nowrap;
+                    color: var(--secondary-text-color); border: 1px solid var(--divider-color); background: rgba(127,127,127,.08); }
   .aib svg { animation: sc-ai-spin 6s linear infinite; }
   .aib::after { content: ""; position: absolute; inset: 0; transform: translateX(-130%);
                 background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, .85) 50%, transparent 65%);
@@ -501,7 +511,7 @@ class SleepClimateCard extends HTMLElement {
     $(".kc").hidden = !shaded.some(([n, t]) => t < n);
     $(".k1t").textContent = run.ai ? (d.running ? t("ai_tonight") : t("ai_if_started_now"))
       : d.running ? t("tonight") : t("if_started_now");
-    $(".aibw").innerHTML = run.ai ? aiBadge() : "";
+    $(".aibw").innerHTML = modePill(run);
     this._drawChart();
     $(".words").innerHTML = wordsHtml(run, { notePending: notePending(d) });
     // While the AI note is on its way, look again shortly (its arrival also updates the phase sensor).
@@ -721,6 +731,8 @@ const POPUP_STYLE = STYLE + `
          box-sizing: border-box; font-family: var(--ha-font-family-body, system-ui, sans-serif); }
   @media (min-width: 600px) { .back { align-items: center; } .pop { border-radius: 20px; } }
   .pop h2 { margin: 0 0 2px; }
+  .pillrow { margin: 0 0 8px; line-height: 0; }
+  .pillrow .mode { margin-left: 0; }
   .pop .ok { display: block; width: 100%; margin-top: 14px; padding: 11px; border: 0; border-radius: 12px; font: inherit;
              font-size: 15px; font-weight: 600; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); cursor: pointer; }
 `;
@@ -746,8 +758,9 @@ function openPopup(h, d) {
   const until = clock(d.run.end, lang);
   root.innerHTML = `<style>${POPUP_STYLE}</style>
     <div class="back"><div class="pop" role="dialog" aria-label="${esc(t("started", { name: d.title }))}">
-      <h2>${esc(headline(d.run))}${d.run.ai ? aiBadge() : ""}</h2>
-      <div class="sub">${esc(t(["day", "lie_in"].includes(d.run.kind) ? "pop_sub_day" : "pop_sub", { name: d.title, length: lengthText(d.run), time: until }))}</div>
+      <div class="pillrow">${modePill(d.run)}</div>
+      <h2>${esc(headline(d.run))}</h2>
+      <div class="sub">${esc(wakeText(d.run, lang))}</div>
       <div class="key"><span><i class="k1"></i>${d.run.ai ? t("ai_tonight") : t("tonight")}</span>${d.run.plan_used ? `<span><i class="k2"></i>${esc(normalName(d.run))}</span>` : ""}</div>
       ${chartSvg(d.run, { height: 130, lang, now: true })}
       <div class="words">${wordsHtml(d.run, { notePending: notePending(d) })}</div>

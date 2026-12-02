@@ -206,7 +206,8 @@ def test_ai_night_badge_and_reasons(page):
                                           note_refs=refs, changes=changes))
     page.clock.run_for(1500)
     pop = f"{SHEET}.shadowRoot"
-    assert page.evaluate(f"{pop}.querySelector('h2 .aib').getAttribute('aria-label')") == "Designed by AI from your recent nights"
+    assert page.evaluate(f"{pop}.querySelector('.pillrow .aib').getAttribute('aria-label')") == "Designed by AI from your recent nights"
+    assert page.evaluate(f"{pop}.querySelector('.pillrow .aib').textContent") == "AI biorhythm"
     assert "AI's night" in page.evaluate(f"{pop}.querySelector('.key').innerText")
     assert "Your biorhythm" in page.evaluate(f"{pop}.querySelector('.key').innerText")  # the dashed line, named
     assert page.evaluate(f"{pop}.querySelector('h2').firstChild.textContent") == "Warmer late"  # what tonight is
@@ -237,7 +238,7 @@ def test_times_are_the_houses(browser):
     just_now = (NOW - dt.timedelta(seconds=2)).isoformat()
     setup(page, data=card_data(started=just_now), timeZone="America/Los_Angeles")
     page.clock.run_for(1500)
-    assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('.sub').textContent") == "Alex · 5 h 45 min · up at 6:45 AM"
+    assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('.sub').textContent") == "Wakes you at 6:35 AM · off at 6:45 AM"
     labels = page.evaluate(f"[...{SHEET}.shadowRoot.querySelectorAll('text.ax')].map(t => t.textContent)")
     hours = [x for x in labels if x.endswith(("a", "p"))]
     assert hours[0] == "12a"  # the house's midnight, not the phone's 1a
@@ -248,7 +249,9 @@ def test_title_says_what_tonight_is(page):
     just_now = (NOW - dt.timedelta(seconds=2)).isoformat()
     setup(page, data=card_data(started=just_now))
     page.clock.run_for(1500)
-    assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('h2').textContent") == "Late night +2°"
+    assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('h2').firstChild.textContent") == "Late night +2°"
+    assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('.pillrow .mode').textContent") == "Your biorhythm"
+    assert not page.evaluate(f"!!{SHEET}.shadowRoot.querySelector('.pillrow .aib')")  # gold only for the AI
     page.evaluate(f"{SHEET}.remove()")
 
 
@@ -256,4 +259,11 @@ def test_usual_night_title(page):
     just_now = (NOW - dt.timedelta(seconds=2)).isoformat()
     setup(page, data=card_data(started=just_now, summary="Normal", changes=[]))
     page.clock.run_for(1500)
-    assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('h2').textContent") == "Your usual night"
+    assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('h2').firstChild.textContent") == "Your usual night"
+
+
+def test_recommended_pill(page):
+    just_now = (NOW - dt.timedelta(seconds=2)).isoformat()
+    setup(page, data=card_data(started=just_now, program_source="recommended"))
+    page.clock.run_for(1500)
+    assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('.pillrow .mode').textContent") == "Recommended"
