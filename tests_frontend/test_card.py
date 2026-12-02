@@ -236,6 +236,7 @@ def test_times_are_the_houses(browser):
     setup(page, data=card_data(started=just_now), timeZone="America/Los_Angeles")
     page.clock.run_for(1500)
     assert page.evaluate(f"{SHEET}.shadowRoot.querySelector('.sub').textContent") == "Until 6:45 AM"
-    hours = page.evaluate(f"[...{SHEET}.shadowRoot.querySelectorAll('text.ax')].map(t => t.textContent).filter(t => /[ap]$/.test(t))")
+    labels = page.evaluate(f"[...{SHEET}.shadowRoot.querySelectorAll('text.ax')].map(t => t.textContent)")
+    hours = [x for x in labels if x.endswith(("a", "p"))]
     assert hours[0] == "12a"  # the house's midnight, not the phone's 1a
     ctx.close()
