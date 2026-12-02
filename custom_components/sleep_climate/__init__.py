@@ -23,7 +23,6 @@ from .oura import OuraClient
 from .runner import NightRunner
 from .services import async_setup_services
 from .studies import StudyLibrary
-from .settings import async_setup_settings
 from .websocket import async_setup_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,9 +30,6 @@ PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 CARD = Path(__file__).parent / "frontend" / "sleep-climate-card.js"
 CARD_URL = f"/{DOMAIN}/sleep-climate-card.js"
-SETTINGS = Path(__file__).parent / "frontend" / "sleep-climate-settings.js"
-SETTINGS_URL = f"/{DOMAIN}/sleep-climate-settings.js"
-SETTINGS_PATH = "sleep-climate"  # the settings screen: /sleep-climate (not in the sidebar; the card's gear opens it)
 
 
 # A few minutes after startup (a random delay, so installs restarted together don't all ask PubMed at once), then
@@ -48,7 +44,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data.setdefault(DOMAIN, {})["studies"] = studies
     async_setup_services(hass)
     async_setup_websocket(hass)
-    async_setup_settings(hass)
     await _async_register_card(hass)
     return True
 
@@ -60,19 +55,9 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
 
-    from homeassistant.components.frontend import async_register_built_in_panel
-
     version = await hass.async_add_executor_job(lambda: hashlib.sha256(CARD.read_bytes()).hexdigest()[:8])
-    sversion = await hass.async_add_executor_job(lambda: hashlib.sha256(SETTINGS.read_bytes()).hexdigest()[:8])
-    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD), cache_headers=False),
-                                                 StaticPathConfig(SETTINGS_URL, str(SETTINGS), cache_headers=False)])
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD), cache_headers=False)])
     add_extra_js_url(hass, f"{CARD_URL}?v={version}")
-    # The settings screen: a page of its own (Home Assistant's settings dialog can't go back or warn about unsaved
-    # changes), for administrators, not in the sidebar.
-    async_register_built_in_panel(
-        hass, "custom", frontend_url_path=SETTINGS_PATH, require_admin=True,
-        config={"_panel_custom": {"name": "sleep-climate-settings", "module_url": f"{SETTINGS_URL}?v={sversion}",
-                                  "embed_iframe": False, "trust_external": False}})
 
 
 @dataclass

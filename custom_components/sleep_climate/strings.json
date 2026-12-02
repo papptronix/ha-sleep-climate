@@ -115,10 +115,9 @@
           "program": "Night program",
           "mornings": "Mornings",
           "limits": "Limits",
-          "summary": "Pop-up and AI",
-          "done": "Save and close"
+          "summary": "Pop-up and AI"
         },
-        "description": "**[Open the Sleep Climate settings screen]({settings_url})**: the simpler way, with a back arrow and one Save button.\n\nOr change a part here: each page brings you back to this menu; choose Save and close at the end.\n\n{unsaved}"
+        "description": "{saved}\n\nPick a part to change. Submitting a page saves it and brings you back here; close this window when you're done."
       },
       "program": {
         "title": "{name}'s night program",

@@ -142,10 +142,8 @@ settings (admins). Any card can open the controls sheet with
 
 ### Settings
 
-Tap the ⚙ on the card or in the bed's controls (or **Settings → Devices & services → Sleep Climate → Configure →
-open the settings screen**). The screen lists each part with what's set now; tap one, pick what you want (no button
-to press), and go back with the arrow; **Save** stores everything at once, and closing with unsaved changes asks first.
-With two sleepers, switch between them at the top.
+**Settings → Devices & services → Sleep Climate → Configure** (or the ⚙ on the card). Pick a part; submitting its page
+saves it and brings you back to the list; close the window when you're done.
 - **Night program:** the recommended program (from sleep research), your biorhythm (your bed's usual program, phase
   by phase), or the AI biorhythm (a fully custom night from your Oura data; offered once an AI task is set up, and it
   asks before sending anything). The first two are fine-tuned each night from Oura.

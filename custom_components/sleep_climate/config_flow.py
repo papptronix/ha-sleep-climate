@@ -8,7 +8,7 @@ from aiohttp import ClientError
 import voluptuous as vol
 
 from homeassistant.components.climate import ATTR_HVAC_MODES, DOMAIN as CLIMATE_DOMAIN
-from homeassistant.config_entries import ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.config_entries import ConfigFlowResult, OptionsFlow as OptionsFlow_
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import config_entry_oauth2_flow, entity_registry as er
@@ -288,31 +288,33 @@ class _TokenSession:
         return await self._http.request(method, url, headers=headers, **kwargs)
 
 
-class OptionsFlow(OptionsFlowWithReload):
-    """Settings: the normal program, how mornings end, limits, AI and pop-up.
+class OptionsFlow(OptionsFlow_):
+    """Settings: the night program, how mornings end, limits, pop-up and AI.
 
-    HA's settings dialogs have no Back button, so each page goes back to the menu when submitted (unchanged = just
-    back), and "Save and close" saves all the changes at once (closing the dialog instead drops them)."""
+    HA's settings dialog has no Back button, so submitting a page saves it at once (the sleeper reloads with it) and
+    brings you back to the menu; close the dialog when you're done. Nothing waits for a final save."""
 
-    _pending: dict[str, Any] | None = None
     _ai_task: str | None = None
+    _saved: str = ""
 
     @property
     def _o(self) -> dict[str, Any]:
-        return self._pending if self._pending is not None else dict(self.config_entry.options)
+        return dict(self.config_entry.options)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        unsaved = self._pending is not None and self._pending != dict(self.config_entry.options)
-        return self.async_show_menu(step_id="init", menu_options=["program", "mornings", "limits", "summary", "done"],
-                                    description_placeholders={
-                                        "unsaved": "Unsaved changes: choose Save and close to keep them." if unsaved else "",
-                                        "settings_url": f"/sleep-climate?entry={self.config_entry.entry_id}"})
+        return self.async_show_menu(step_id="init", menu_options=["program", "mornings", "limits", "summary"],
+                                    description_placeholders={"saved": self._saved})
 
-    async def async_step_done(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_create_entry(data=self._o)
-
-    async def _save(self, **changes: Any) -> ConfigFlowResult:
-        self._pending = {**self._o, **changes}
+    async def _save(self, part: str, whole: dict[str, Any] | None = None, **changes: Any) -> ConfigFlowResult:
+        """Save a page (`changes` on top of the settings, or the `whole` settings when the page removes some) and go
+        back to the menu."""
+        new = whole if whole is not None else {**self.config_entry.options, **changes}
+        if new != dict(self.config_entry.options):
+            self.hass.config_entries.async_update_entry(self.config_entry, options=new)
+            self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
+            self._saved = f"✓ {part} saved."
+        else:
+            self._saved = ""
         return await self.async_step_init()
 
     async def async_step_program(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -327,7 +329,7 @@ class OptionsFlow(OptionsFlowWithReload):
                 return await self.async_step_biorhythm()
             if src == "recommended":
                 kind = o.get(CONF_PRESET) or _recommended(self.hass, o[CONF_CLIMATE])
-                return await self._save(**{
+                return await self._save("Night program", **{
                     CONF_PROGRAM: program.preset(kind, self.hass.config.units.temperature_unit), CONF_PRESET: kind,
                     CONF_PROGRAM_SOURCE: "recommended", CONF_AI_PROGRAM: False})
             if src == "ai" and ai_tasks:
@@ -353,7 +355,7 @@ class OptionsFlow(OptionsFlowWithReload):
                                                               "name": self.config_entry.title})
 
     async def async_step_ai_on(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return await self._save(**{CONF_AI_PROGRAM: True, CONF_AI_TASK: self._ai_task})
+        return await self._save("Night program (AI biorhythm)", **{CONF_AI_PROGRAM: True, CONF_AI_TASK: self._ai_task})
 
     async def async_step_biorhythm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Your own biorhythm, phase by phase: what your bed runs on an ordinary night."""
@@ -367,7 +369,8 @@ class OptionsFlow(OptionsFlowWithReload):
             except ValueError:
                 errors["base"] = "program"
             else:
-                return await self._save(**{CONF_PROGRAM: steps, CONF_PROGRAM_SOURCE: "mine", CONF_AI_PROGRAM: False})
+                return await self._save("Your biorhythm", **{CONF_PROGRAM: steps, CONF_PROGRAM_SOURCE: "mine",
+                                                             CONF_AI_PROGRAM: False})
         return self.async_show_form(
             step_id="biorhythm", data_schema=vol.Schema(_program_schema(o[CONF_PROGRAM], unit, has_fan)),
             errors=errors, description_placeholders={"name": self.config_entry.title})
@@ -378,7 +381,7 @@ class OptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             errors = _check_mornings(user_input)
             if not errors:
-                return await self._save(**{CONF_MORNINGS: _mornings(user_input)})
+                return await self._save("Mornings", **{CONF_MORNINGS: _mornings(user_input)})
         return self.async_show_form(step_id="mornings", data_schema=vol.Schema(_mornings_schema(o.get(CONF_MORNINGS))),
                                     errors=errors)
 
@@ -403,8 +406,7 @@ class OptionsFlow(OptionsFlowWithReload):
             if new.get(CONF_AI_PROGRAM) and not new.get(CONF_AI_TASK):
                 errors[CONF_AI_TASK] = "ai_program_needs_task"  # the AI biorhythm is on (Night program)
             if not errors:
-                self._pending = new
-                return await self.async_step_init()
+                return await self._save("Pop-up and AI", new)
             o = new
         popup_to = o.get(CONF_POPUP_TO) or ("people" if o.get(CONF_POPUP_PEOPLE) else "starter")
         schema = {
@@ -438,8 +440,7 @@ class OptionsFlow(OptionsFlowWithReload):
                     new[k] = _num(user_input[k])
                 else:
                     new.pop(k, None)
-            self._pending = new
-            return await self.async_step_init()
+            return await self._save("Limits", new)
         schema = {
             vol.Required(CONF_LENGTH, default=o.get(CONF_LENGTH, DEFAULT_LENGTH)): NumberSelector(
                 NumberSelectorConfig(min=240, max=720, step=5, unit_of_measurement="min", mode=NumberSelectorMode.BOX)),
