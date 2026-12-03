@@ -728,7 +728,8 @@ async def test_bed_room_sensor_is_the_default(hass: HomeAssistant, entry) -> Non
     reg.async_get_or_create("sensor", "bedjet", "aa:bb-ambient", suggested_object_id="side_ambient_temperature",
                             device_id=dev.id, config_entry=bj, original_device_class="temperature")
     hass.states.async_set("climate.side", "off", {})
-    hass.states.async_set("sensor.side_ambient_temperature", "62.6", {"unit_of_measurement": "°F"})
+    hass.states.async_set("sensor.side_ambient_temperature", "62.6", {"unit_of_measurement": "°F",
+                                                                 "friendly_name": "Side ambient"})
     hass.states.async_set("sensor.side_outlet_temperature", "95", {"unit_of_measurement": "°F"})
     hass.config_entries.async_update_entry(entry, options={**entry.options, "climate_entity": "climate.side"})
     await hass.config_entries.async_reload(entry.entry_id)
@@ -739,12 +740,15 @@ async def test_bed_room_sensor_is_the_default(hass: HomeAssistant, entry) -> Non
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "limits"})
     assert result["description_placeholders"]["room_state"] == (
-        "Bedroom temperature from the bed's own sensor, sensor.side_ambient_temperature: 63 °F now. "
+        "Bedroom temperature from the bed's own sensor, Side ambient: 63 °F now. "
         "Pick another below to use it instead.")
-    hass.states.async_set("sensor.side_ambient_temperature", "unavailable", {})
+    hass.states.async_remove("sensor.side_ambient_temperature")  # an offline bed: no state, the name from the registry
+    reg.async_update_entity("sensor.side_ambient_temperature", original_name="Ambient temperature")
+    dr.async_get(hass).async_update_device(dev.id, name="Alex's BedJet")
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "limits"})
-    assert "no reading right now" in result["description_placeholders"]["room_state"]
+    assert result["description_placeholders"]["room_state"].startswith(
+        "Bedroom temperature from the bed's own sensor, Alex's BedJet Ambient temperature: no reading right now")
     hass.states.async_set("sensor.bedroom", "70.2", {"unit_of_measurement": "°F"})
     hass.config_entries.async_update_entry(entry, options={**entry.options, "room_sensor": "sensor.bedroom"})
     assert c.room_temp() == 70.2

@@ -98,6 +98,19 @@ def _program(user: dict[str, Any], has_fan: bool) -> list[dict[str, Any]]:
     return program.validate(steps)
 
 
+def _registry_name(hass: HomeAssistant, entity_id: str) -> str:
+    """An entity's name without its state (an offline BedJet's sensor has none): device name + entity name."""
+    from homeassistant.helpers import device_registry as dr
+
+    e = er.async_get(hass).async_get(entity_id)
+    if not e:
+        return entity_id
+    own = e.name or e.original_name
+    d = dr.async_get(hass).async_get(e.device_id) if e.device_id else None
+    dev = (d.name_by_user or d.name) if d else None
+    return " ".join(x for x in (dev, own) if x) or entity_id
+
+
 def _room_state(hass: HomeAssistant, o: dict[str, Any]) -> str:
     """Which bedroom sensor counts and what it reads now, for the Limits page: the one picked there, else the bed's
     own (a BedJet's ambient temperature), else a hint to pick one."""
@@ -107,7 +120,7 @@ def _room_state(hass: HomeAssistant, o: dict[str, Any]) -> str:
         return ("No room sensor found on the bed: pick a bedroom temperature sensor below to let a cool or warm "
                 "bedroom count.")
     st = hass.states.get(entity)
-    name = (st.attributes.get("friendly_name") if st else None) or entity
+    name = (st.attributes.get("friendly_name") if st else None) or _registry_name(hass, entity)
     try:
         now = f"{round(float(st.state)):g} {st.attributes.get('unit_of_measurement') or ''}".strip() if st else None
     except ValueError:
