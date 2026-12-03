@@ -108,7 +108,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             lambda: {"day": self._history_day.isoformat() if self._history_day else None, "sleeps": self._sleeps}, 30)
 
     def room_temp(self) -> float | None:
-        entity = self.config_entry.options.get(CONF_ROOM_SENSOR)
+        # The sensor picked in Limits, else the bed's own (a BedJet's ambient temperature).
+        entity = self.config_entry.options.get(CONF_ROOM_SENSOR) or self.device.room_sensor()
         st = self.hass.states.get(entity) if entity else None
         if st is None or st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             return None

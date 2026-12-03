@@ -705,3 +705,32 @@ async def test_recommended_night_note_explains_its_shape(hass: HomeAssistant, en
     text = ai[0].data["instructions"]
     assert "what its shape does" in text and "say so in one sentence" not in text
     assert "the recommended program (dashed)" in text and "[1]" in text and "[3]" in text  # studies for its parts
+
+
+async def test_bed_room_sensor_is_the_default(hass: HomeAssistant, entry) -> None:
+    """No bedroom sensor picked: the bed's own room sensor (a BedJet's ambient temperature) is used, not its other
+    temperature sensors; one picked in Limits wins."""
+    from homeassistant.helpers import device_registry as dr
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    bj = MockConfigEntry(domain="bedjet")
+    bj.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=bj.entry_id, identifiers={("bedjet", "aa:bb")})
+    reg = er.async_get(hass)
+    reg.async_get_or_create("climate", "bedjet", "aa:bb", suggested_object_id="side", device_id=dev.id,
+                            config_entry=bj)
+    reg.async_get_or_create("sensor", "bedjet", "aa:bb-outlet", suggested_object_id="side_outlet_temperature",
+                            device_id=dev.id, config_entry=bj, original_device_class="temperature")
+    reg.async_get_or_create("sensor", "bedjet", "aa:bb-ambient", suggested_object_id="side_ambient_temperature",
+                            device_id=dev.id, config_entry=bj, original_device_class="temperature")
+    hass.states.async_set("climate.side", "off", {})
+    hass.states.async_set("sensor.side_ambient_temperature", "62.6", {"unit_of_measurement": "°F"})
+    hass.states.async_set("sensor.side_outlet_temperature", "95", {"unit_of_measurement": "°F"})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "climate_entity": "climate.side"})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data.coordinator
+    assert c.device.room_sensor() == "sensor.side_ambient_temperature" and c.room_temp() == 62.6
+    hass.states.async_set("sensor.bedroom", "70.2", {"unit_of_measurement": "°F"})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "room_sensor": "sensor.bedroom"})
+    assert c.room_temp() == 70.2

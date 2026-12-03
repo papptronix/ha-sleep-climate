@@ -151,7 +151,8 @@ saves it and brings you back to the list; close the window when you're done.
   asks before sending anything). The first two are fine-tuned each night from Oura.
 - **Mornings:** how weekdays and weekends end (below).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, and
-  an optional bedroom temperature sensor.
+  a bedroom temperature sensor (left empty, the bed's own room sensor if it has one, like a BedJet's ambient
+  temperature).
 - **Pop-up and AI:** the pop-up on or off, who sees it (the person who started it; for automations and voice
   assistants, everyone or the people you pick), and the AI task (optional) for the AI note and the AI biorhythm.
 
@@ -231,7 +232,7 @@ In °C the same values are converted. Every night it is fine-tuned from your Our
 | Skin temperature well above baseline | every night step −2–3 °F, more air | Tsuzuki 2008 |
 | Low HRV balance or resting heart rate score | deep-sleep hours −1 °F | Okamoto-Mizuno 2012 |
 | When your deep sleep usually happens (if the deep-sleep hours are the cooler part of your program) | deep-sleep hours end where 75% of your deep sleep is done (2–4 h) | Haskell 1981 |
-| The bedroom is cool (under 64 °F) or warm (over 72 °F), with a room sensor | deep-sleep hours and late night 1–3 °F warmer or cooler | Okamoto-Mizuno 2012 |
+| The bedroom is cool (under 64 °F) or warm (over 72 °F), from a room sensor or the bed's own | deep-sleep hours and late night 1–3 °F warmer or cooler | Okamoto-Mizuno 2012 |
 
 **How the rules were checked.** Each rule was replayed on about 1,400 past Oura nights of two sleepers, from before
 any adjustment ran, to see whether the night that triggers it predicts the night it acts on:

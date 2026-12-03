@@ -62,6 +62,23 @@ class ClimateBed:
         self._hvac_mode = hvac_mode
 
     # ----- what the device can do -----
+    def room_sensor(self) -> str | None:
+        """The bed's own bedroom-temperature sensor, if it has one: a temperature sensor on the same device named for
+        the room or the air around it (a BedJet's "ambient temperature"). Not a water or outlet temperature."""
+        reg = er.async_get(self.hass)
+        me = reg.async_get(self.entity_id)
+        if not me or not me.device_id:
+            return None
+        for e in er.async_entries_for_device(reg, me.device_id):
+            if e.domain != "sensor" or e.disabled_by:
+                continue
+            if (e.device_class or e.original_device_class) != "temperature":
+                continue
+            words = f"{e.entity_id} {e.original_name or ''} {e.name or ''}".lower()
+            if "ambient" in words or "room" in words:
+                return e.entity_id
+        return None
+
     @property
     def state(self):
         return self.hass.states.get(self.entity_id)
