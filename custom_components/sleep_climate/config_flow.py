@@ -98,6 +98,25 @@ def _program(user: dict[str, Any], has_fan: bool) -> list[dict[str, Any]]:
     return program.validate(steps)
 
 
+def _room_state(hass: HomeAssistant, o: dict[str, Any]) -> str:
+    """Which bedroom sensor counts and what it reads now, for the Limits page: the one picked there, else the bed's
+    own (a BedJet's ambient temperature), else a hint to pick one."""
+    picked = o.get(CONF_ROOM_SENSOR)
+    entity = picked or device_for(hass, o[CONF_CLIMATE]).room_sensor()
+    if not entity:
+        return ("No room sensor found on the bed: pick a bedroom temperature sensor below to let a cool or warm "
+                "bedroom count.")
+    st = hass.states.get(entity)
+    name = (st.attributes.get("friendly_name") if st else None) or entity
+    try:
+        now = f"{round(float(st.state)):g} {st.attributes.get('unit_of_measurement') or ''}".strip() if st else None
+    except ValueError:
+        now = None
+    reading = f"{now} now" if now else "no reading right now (the bed may be offline)"
+    return (f"Bedroom temperature from {name}: {reading}." if picked
+            else f"Bedroom temperature from the bed's own sensor, {name}: {reading}. Pick another below to use it instead.")
+
+
 PROVIDERS = {  # integration -> who gets the data
     "anthropic": "Claude (Anthropic)", "openai_conversation": "ChatGPT (OpenAI)",
     "google_generative_ai_conversation": "Gemini (Google)", "ollama": "Ollama (your own server)",
@@ -465,4 +484,5 @@ class OptionsFlow(OptionsFlow_):
                 vol.Required(CONF_FAN_MAX, default=o.get(CONF_FAN_MAX, DEFAULT_FAN_RANGE[1])): NumberSelector(
                     NumberSelectorConfig(min=0, max=100, step=5, unit_of_measurement="%", mode=NumberSelectorMode.BOX)),
             })
-        return self.async_show_form(step_id="limits", data_schema=vol.Schema(schema))
+        return self.async_show_form(step_id="limits", data_schema=vol.Schema(schema),
+                                    description_placeholders={"room_state": _room_state(self.hass, o)})

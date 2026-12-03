@@ -735,6 +735,22 @@ async def test_bed_room_sensor_is_the_default(hass: HomeAssistant, entry) -> Non
     await hass.async_block_till_done()
     c = entry.runtime_data.coordinator
     assert c.device.room_sensor() == "sensor.side_ambient_temperature" and c.room_temp() == 62.6
+    # The Limits page says which sensor counts and what it reads
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "limits"})
+    assert result["description_placeholders"]["room_state"] == (
+        "Bedroom temperature from the bed's own sensor, sensor.side_ambient_temperature: 63 °F now. "
+        "Pick another below to use it instead.")
+    hass.states.async_set("sensor.side_ambient_temperature", "unavailable", {})
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "limits"})
+    assert "no reading right now" in result["description_placeholders"]["room_state"]
     hass.states.async_set("sensor.bedroom", "70.2", {"unit_of_measurement": "°F"})
     hass.config_entries.async_update_entry(entry, options={**entry.options, "room_sensor": "sensor.bedroom"})
     assert c.room_temp() == 70.2
+
+
+async def test_limits_page_without_a_room_sensor(hass: HomeAssistant, entry) -> None:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "limits"})
+    assert result["description_placeholders"]["room_state"].startswith("No room sensor found on the bed")

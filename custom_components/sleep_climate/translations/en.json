@@ -140,7 +140,7 @@
       },
       "limits": {
         "title": "Limits",
-        "description": "Tonight's plan never goes past these. Without a wake-up time (a nap, or a night shift) the program runs for the night length. With a bedroom temperature sensor, a cool bedroom makes the night a little warmer and a warm one a little cooler. Left empty, the bed's own room sensor is used if it has one (a BedJet's ambient temperature).",
+        "description": "Tonight's plan never goes past these. Without a wake-up time (a nap, or a night shift) the program runs for the night length. With a bedroom temperature sensor, a cool bedroom makes the night a little warmer and a warm one a little cooler. Left empty, the bed's own room sensor is used if it has one (a BedJet's ambient temperature).\n\n{room_state}",
         "data": {
           "length": "Night length without a wake time",
           "temp_min": "Coolest night temperature (optional)",
