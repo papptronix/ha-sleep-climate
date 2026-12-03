@@ -490,6 +490,9 @@ async def test_ai_fields_greyed_without_ai(hass: HomeAssistant, entry) -> None:
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"}) \
         if result["type"] == "menu" else await hass.config_entries.options.async_configure(
             result["flow_id"], {"source": "recommended"})
+    # Saving reloads the entry in the background: let it finish here, not during teardown (a lingering-timer error
+    # in CI, 12-03).
+    await hass.async_block_till_done(wait_background_tasks=True)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "summary"})
     sel = {str(k): v for k, v in result["data_schema"].schema.items()}
     assert sel["ai_task_entity"].config.get("read_only") is True
@@ -499,6 +502,7 @@ async def test_ai_fields_greyed_without_ai(hass: HomeAssistant, entry) -> None:
     assert result["description_placeholders"]["ai_state"] == ""
     sel = {str(k): v for k, v in result["data_schema"].schema.items()}
     assert sel["source"].config["options"] == ["recommended", "mine", "ai"]
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_recommended_program(hass: HomeAssistant, entry) -> None:
