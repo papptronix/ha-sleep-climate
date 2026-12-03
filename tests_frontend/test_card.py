@@ -221,12 +221,12 @@ def test_ai_night_badge_and_reasons(page):
 
 
 def test_ai_not_ready_says_why(page):
-    setup(page, card=True, data=card_data(ai=False, ai_mode=True, ai_fallback="the AI is still designing tonight"))
+    setup(page, card=True, data=card_data(ai=False, ai_mode=True, ai_fallback="still designing"))
     page.clock.run_for(600)
     page.evaluate(f"{SHEET} && {SHEET}.remove()")
     assert not page.evaluate("!!__card.shadowRoot.querySelector('.aib')")
     assert page.evaluate("__card.shadowRoot.querySelector('.aifb').innerText") == \
-        "AI biorhythm: the AI is still designing tonight, so your own biorhythm runs."
+        "AI biorhythm: still designing. Your biorhythm runs."
 
 
 def test_times_are_the_houses(browser):

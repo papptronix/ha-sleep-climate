@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.10";
+const VERSION = "0.6.11";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -136,7 +136,7 @@ const STRINGS = {
     phase_prewake: "Before waking", phase_wake: "Wake",
     card_description: "Tonight's night program against your normal one, with the reasons, and the bed's controls.",
     ai_badge_label: "Designed by AI from your recent nights", ai_tonight: "AI's night", ai_if_started_now: "AI's night if started now",
-    ai_fallback: "AI biorhythm: {reason}, so your own biorhythm runs.",
+    ai_fallback: "AI biorhythm: {reason}. {program} runs.", fb_mine: "Your biorhythm", fb_rec: "The recommended program",
     your_biorhythm: "Your biorhythm", recommended: "Recommended", usual_night: "Your usual night",
     pop_sub: "Wakes you at {start} · off at {time}", pop_sub_off: "Off at {time}",
     mode_ai: "AI biorhythm", mode_mine: "Your biorhythm", mode_recommended: "Recommended",
@@ -205,7 +205,8 @@ const normalName = (run) => (run.program_source === "recommended" ? t("recommend
 // with their studies underneath.
 function wordsHtml(run, { notePending } = {}) {
   const fallback = run.ai_mode && !run.ai && run.ai_fallback
-    ? `<p class="muted aifb">${esc(t("ai_fallback", { reason: run.ai_fallback }))}</p>` : "";
+    ? `<p class="muted aifb">${esc(t("ai_fallback", { reason: run.ai_fallback,
+      program: t(run.program_source === "recommended" ? "fb_rec" : "fb_mine") }))}</p>` : "";
   return fallback + (run.ai ? aiWordsHtml(run) : planWordsHtml(run, { notePending }));
 }
 

@@ -27,7 +27,6 @@ from .const import (
     CONF_LENGTH,
     CONF_MORNINGS,
     CONF_PROGRAM,
-    CONF_PROGRAM_SOURCE,
     DEFAULT_LENGTH,
     DOMAIN,
     EVENT_FINISHED,
@@ -121,7 +120,7 @@ class NightRunner:
         the morning."""
         o = self.entry.options
         length = int(o.get(CONF_LENGTH, DEFAULT_LENGTH))
-        normal = o[CONF_PROGRAM]
+        normal, source = self.coordinator.base_program()  # with the AI biorhythm on: its fallback
         # The last plan, if it is fresh: a failed Oura check since (Oura briefly down) doesn't make it unusable.
         plan = self.coordinator.data
         fresh = bool(plan) and (now - dt_util.parse_datetime(plan["computed"])) < dt.timedelta(hours=PLAN_FRESH_HOURS)
@@ -141,14 +140,7 @@ class NightRunner:
         ai = self.coordinator.ai_night(now) if self.coordinator.ai_mode else None
         ai_fallback = None
         if self.coordinator.ai_mode and not ai:
-            retry = self.coordinator.ai_retry_at()
-            ai_fallback = (
-                "the AI is still designing tonight" if self.coordinator.ai_designing
-                else f"the AI couldn't design tonight ({self.coordinator.ai_error})"
-                + (f"; it tries again at {_ampm(dt_util.as_local(retry))}" if retry else "")
-                if self.coordinator.ai_error
-                else f"the AI's last try failed; it tries again at {_ampm(dt_util.as_local(retry))}" if retry
-                else "no AI design for your latest night yet")
+            ai_fallback = self.coordinator.ai_missing_reason(now)
             summary += " · AI design not ready"
         if ai:
             steps = ai["steps"]
@@ -169,7 +161,7 @@ class NightRunner:
             # The recommended program: also a study for each part of its shape (falling asleep, the deep-sleep
             # hours, waking), so the note can say why it is shaped as it is.
             shape = ([{"topics": [t], "why": "", "science": "", "short": ""} for t in ("ease", "early", "wake")]
-                     if o.get(CONF_PROGRAM_SOURCE) == "recommended" else [])
+                     if source == "recommended" else [])
             found, numbers = self._studies().pick(self.entry.entry_id, changes + shape, now.date())
             changes = [dict(c, refs=[{"t": found[n - 1]["t"], "u": found[n - 1]["u"]} for n in nums] or c.get("refs") or [])
                        for c, nums in zip(changes, numbers[:len(changes)], strict=True)]
@@ -181,7 +173,7 @@ class NightRunner:
             "kind": kind,
             "summary": summary,
             "plan_used": fresh or bool(ai),
-            "program_source": o.get(CONF_PROGRAM_SOURCE) or "mine",  # the dashed line: your biorhythm or recommended
+            "program_source": source,  # the dashed line: your biorhythm or recommended (the AI's fallback in AI mode)
             "ai": bool(ai),
             "ai_mode": self.coordinator.ai_mode,
             "ai_fallback": ai_fallback,

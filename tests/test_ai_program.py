@@ -139,9 +139,43 @@ async def test_ai_failure_runs_the_normal_program(hass: HomeAssistant, entry) ->
     await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
     await hass.async_block_till_done(wait_background_tasks=True)
     phase = hass.states.get("sensor.sleep_climate_alex_phase")
-    assert phase.attributes["ai"] is False and "provider down" in phase.attributes["ai_fallback"]
+    assert phase.attributes["ai"] is False and phase.attributes["ai_fallback"].startswith("the AI failed")
     assert phase.attributes["schedule"][0]["temp"] == 100  # the normal warm-up
     assert hass.states.get(switch_id(hass)).state == "on"
+
+
+async def test_ai_falls_back_to_your_stored_biorhythm(hass: HomeAssistant, entry, hass_ws_client) -> None:  # noqa: F811
+    """AI biorhythm on over the recommended program, with your own biorhythm stored: when the AI has no night, your
+    biorhythm runs, not the recommended program (owner 12-03), and the pop-up says so."""
+    _bed_services(hass)
+    async_mock_service(hass, "ai_task", "generate_data", supports_response=SupportsResponse.ONLY,
+                       raise_exception=HomeAssistantError("provider down"))
+    mine = [dict(s, temp=s["temp"] - 3) for s in program.preset("warm_air", "°F")]
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "program": program.preset("warm_air", "°F"),
+                                                           "program_source": "recommended", "my_program": mine})
+    await _ai_mode(hass, entry)
+    assert entry.runtime_data.coordinator.base_program() == (mine, "mine")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": switch_id(hass)})
+    run = (await client.receive_json())["result"]["run"]
+    assert run["ai"] is False and run["program_source"] == "mine"
+    assert run["normal_schedule"][0]["temp"] == 97  # your warm-up, not the recommended 100
+
+
+async def test_ai_missing_reason_is_a_few_words(hass: HomeAssistant, entry) -> None:  # noqa: F811
+    """No AI night because the ring hasn't synced: says since when."""
+    from homeassistant.util import dt as dt_util
+
+    await _ai_mode(hass, entry)
+    c = entry.runtime_data.coordinator
+    c.ai, c.ai_error = None, None
+    now = dt_util.as_local(dt_util.utcnow()).replace(year=2026, month=12, day=3, hour=8)
+    c._ai_inputs = ([{"day": "2026-11-29"}], {}, {}, now.date())
+    assert c.ai_missing_reason(now) == "no new Oura night since Nov 29"
+    c._ai_inputs = ([{"day": "2026-12-02"}], {}, {}, now.date())
+    assert c.ai_missing_reason(now) == "not designed yet"
 
 
 async def test_choose_the_ai_biorhythm(hass: HomeAssistant, entry) -> None:  # noqa: F811
@@ -202,7 +236,7 @@ async def test_failed_design_says_when_it_tries_again(hass: HomeAssistant, entry
     await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
     await hass.async_block_till_done(wait_background_tasks=True)
     fallback = hass.states.get("sensor.sleep_climate_alex_phase").attributes["ai_fallback"]
-    assert "provider down" in fallback and "it tries again at" in fallback
+    assert fallback.startswith("the AI failed, retry at ")
 
 
 async def test_a_new_version_retries_a_failed_design(hass: HomeAssistant, entry) -> None:  # noqa: F811

@@ -24,7 +24,9 @@ from .const import (
     CONF_FAN_MIN,
     CONF_LENGTH,
     CONF_MORNINGS,
+    CONF_MY_PROGRAM,
     CONF_PROGRAM,
+    CONF_PROGRAM_SOURCE,
     CONF_ROOM_SENSOR,
     CONF_TEMP_MAX,
     CONF_TEMP_MIN,
@@ -115,14 +117,38 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except ValueError:
             return None
 
+    def base_program(self) -> tuple[list[dict[str, Any]], str]:
+        """The program the nightly rules start from, and whose it is ("mine" or "recommended"). With the AI biorhythm
+        on, its fallback is the sleeper's own biorhythm when one is stored, else the program chosen before it."""
+        o = self.config_entry.options
+        source = o.get(CONF_PROGRAM_SOURCE) or "mine"
+        if self.ai_mode and source == "recommended" and o.get(CONF_MY_PROGRAM):
+            return o[CONF_MY_PROGRAM], "mine"
+        return o[CONF_PROGRAM], source
+
+    def ai_missing_reason(self, now: dt.datetime) -> str:
+        """Why there is no AI night to run, in a few words (the details are in the log and the ai_error attribute)."""
+        if self.ai_designing:
+            return "still designing"
+        retry = self.ai_retry_at()
+        if self.ai_error or retry:
+            return "the AI failed" + (f", retry at {retry.astimezone(now.tzinfo).strftime('%I:%M %p').lstrip('0')}"
+                                       if retry else "")
+        nights = self._ai_inputs[0] if self._ai_inputs else []
+        newest = dt.date.fromisoformat(nights[-1]["day"]) if nights else None
+        if newest and (now.date() - newest).days >= 2:
+            return f"no new Oura night since {newest.strftime('%b')} {newest.day}"
+        return "not designed yet"
+
     def profile(self) -> dict[str, Any]:
         o = self.config_entry.options
         lo, hi = self.device.temp_limits()
         # The device's state says whether it has a fan, but not while it is unreachable: a program saved with fan
         # speeds says so too.
-        fan = self.device.has_fan or all(s.get("fan") is not None for s in o[CONF_PROGRAM])
+        normal, _ = self.base_program()
+        fan = self.device.has_fan or all(s.get("fan") is not None for s in normal)
         return {
-            "normal": o[CONF_PROGRAM],
+            "normal": normal,
             "unit": self.hass.config.units.temperature_unit,
             "temp_min": o.get(CONF_TEMP_MIN, lo),
             "temp_max": o.get(CONF_TEMP_MAX, hi),
@@ -197,7 +223,7 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Only what the sleeper set: the bed's own limits come and go with its connection (an offline BedJet reports
         # none), which mustn't throw away a good design.
         o = self.config_entry.options
-        keep = {"normal": o[CONF_PROGRAM], "unit": self.hass.config.units.temperature_unit,
+        keep = {"normal": self.base_program()[0], "unit": self.hass.config.units.temperature_unit,
                 **{k: o.get(k) for k in (CONF_TEMP_MIN, CONF_TEMP_MAX, CONF_FAN_MIN, CONF_FAN_MAX)}}
         return hashlib.sha1(json.dumps(keep, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
