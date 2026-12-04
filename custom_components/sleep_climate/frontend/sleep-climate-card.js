@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.14";
+const VERSION = "0.6.15";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -129,8 +129,6 @@ const STRINGS = {
     hold_next: "Changes hold for this step. At {time} the program takes over again: {step}, {temp}{fan}.",
     hold_fan: ", fan {fan}%", hold_end: "Changes hold until the program ends at {time}.",
     back_to_plan: "Back to plan", turn_off: "Turn off", more: "More",
-    confirm_off: "Turn the bed off? That ends tonight's program.",
-    confirm_end: "End tonight's program and turn the bed off?",
     started: "{name}: night program started", until: "Until {time}", ok: "OK", bed_controls: "Bed controls",
     phase_warmup: "Warm-up", phase_ease: "Ease down", phase_early: "Deep-sleep hours", phase_late: "Late night",
     phase_prewake: "Before waking", phase_wake: "Wake",
@@ -698,7 +696,6 @@ class SleepClimateCard extends HTMLElement {
   _off() {
     const sw = this._hass.states[this._config.entity];
     if (sw && sw.state === "on") {
-      if (!confirm(t("confirm_off"))) return;
       this._hass.callService("switch", "turn_off", { entity_id: this._config.entity });
     } else {
       this._adjust({ hvac_mode: "off" });
@@ -709,7 +706,6 @@ class SleepClimateCard extends HTMLElement {
     const sw = this._hass.states[this._config.entity];
     if (!sw) return;
     const on = sw.state === "on";
-    if (on && !confirm(t("confirm_end"))) return;
     this._busy = true;
     this._draw();
     try {
