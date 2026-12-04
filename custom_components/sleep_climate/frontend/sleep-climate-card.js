@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.15";
+const VERSION = "0.6.16";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -91,6 +91,8 @@ function chartSvg(run, { width = 360, height = 150, lang, now = true } = {}) {
 }
 
 // Material Design icons (Apache 2.0), drawn as SVG so the sheet's buttons match exactly.
+const MDI_MINUS = "M19,13H5V11H19V13Z";
+const MDI_PLUS = "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z";
 const MDI_CLOSE = "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z";
 const MDI_COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
 // The integration's page in Home Assistant's settings (Configure opens the settings dialog).
@@ -263,6 +265,7 @@ const STYLE = `
         font-size: 15px; font-weight: 600; cursor: pointer; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .go.stop { background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: var(--primary-text-color); }
   .go:disabled { opacity: .5; cursor: default; }
+  .go[hidden] { display: none; }
   .key { display: flex; gap: 14px; font-size: 12px; color: var(--secondary-text-color); margin: 10px 0 2px; flex-wrap: wrap; }
   .key i { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 5px; }
   .key .k1 { border-top: 2.5px solid var(--state-climate-heat-color, #ff8100); }
@@ -330,9 +333,9 @@ const STYLE = `
   .state { font-size: 13px; color: var(--secondary-text-color); margin-bottom: 4px; }
   .ctl { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
   .ctl[hidden] { display: none; }
-  .pm { width: 52px; height: 52px; flex: none; border-radius: 50%; border: 0; font-size: 26px; line-height: 1; cursor: pointer;
+  .pm { width: 52px; height: 52px; flex: none; border-radius: 50%; border: 0; padding: 0; line-height: 0; cursor: pointer;
+        display: flex; align-items: center; justify-content: center;
         background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: var(--primary-text-color); }
-  .pm.sm { width: 44px; height: 44px; font-size: 22px; }
   .pm:active { transform: scale(.94); }
   .pm:disabled { opacity: .3; cursor: default; }
   .mid { text-align: center; flex: 1; min-width: 0; }
@@ -464,12 +467,12 @@ class SleepClimateCard extends HTMLElement {
         </div>
         <div class="ctl-wrap" ${c.controls === false ? "hidden" : ""}>
           <div class="state"></div>
-          <div class="ctl temp"><button class="pm" data-k="temp" data-d="-1" aria-label="${t("cooler")}">−</button>
+          <div class="ctl temp"><button class="pm" data-k="temp" data-d="-1" aria-label="${t("cooler")}">${icon(MDI_MINUS, 26)}</button>
             <div class="mid"><div class="big tv"></div><div class="lbl tl"></div></div>
-            <button class="pm" data-k="temp" data-d="1" aria-label="${t("warmer")}">+</button></div>
-          <div class="ctl fanp"><button class="pm sm" data-k="fan" data-d="-1" aria-label="${t("less_fan")}">−</button>
+            <button class="pm" data-k="temp" data-d="1" aria-label="${t("warmer")}">${icon(MDI_PLUS, 26)}</button></div>
+          <div class="ctl fanp"><button class="pm" data-k="fan" data-d="-1" aria-label="${t("less_fan")}">${icon(MDI_MINUS, 26)}</button>
             <div class="mid"><div class="med fv"></div><div class="lbl fl"></div></div>
-            <button class="pm sm" data-k="fan" data-d="1" aria-label="${t("more_fan")}">+</button></div>
+            <button class="pm" data-k="fan" data-d="1" aria-label="${t("more_fan")}">${icon(MDI_PLUS, 26)}</button></div>
           <div class="chips fan"></div>
           <div class="chips modes"></div>
           <p class="note"></p>
@@ -576,6 +579,9 @@ class SleepClimateCard extends HTMLElement {
     const go = $(".go");
     go.textContent = running ? t("end") : t("start");
     go.classList.toggle("stop", running);
+    // While a program runs, the controls' "Turn off" ends it: no second button for the same thing (a card without
+    // the controls keeps it, as its only way to end the program).
+    go.hidden = running && this._config.controls !== false;
     go.disabled = this._busy || !sw || sw.state === "unavailable";
     if (!d) return;
     const run = d.run, cur = this._current();
@@ -727,7 +733,7 @@ const POPUP_STYLE = STYLE + `
   .back { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 9999; display: flex; align-items: flex-end;
           justify-content: center; }
   .pop { background: var(--card-background-color, #fff); color: var(--primary-text-color, #111); width: 100%; max-width: 520px;
-         max-height: 88vh; overflow: auto; border-radius: 20px 20px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+         max-height: 88vh; overflow: auto; overscroll-behavior: contain; border-radius: 20px 20px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
          box-sizing: border-box; font-family: var(--ha-font-family-body, system-ui, sans-serif); }
   @media (min-width: 600px) { .back { align-items: center; } .pop { border-radius: 20px; } }
   .pop h2 { margin: 0 0 2px; }
@@ -771,6 +777,7 @@ function openPopup(h, d) {
   const close = () => { clearInterval(poll); host.remove(); };
   root.querySelector(".ok").addEventListener("click", close);
   root.querySelector(".back").addEventListener("click", (e) => { if (e.target.classList.contains("back")) close(); });
+  swipeToClose(root, close);
   // The AI note follows a few seconds after the start: fill it in when it arrives.
   let data = d;
   const poll = setInterval(async () => {
@@ -815,6 +822,50 @@ if (!window.__sleepClimatePopups) {
   document.addEventListener("visibilitychange", checkPopups);
 }
 
+// Swipe down to close a sheet (as the floor plan's room sheet): a drag that starts on the sheet while it's scrolled to
+// the top moves it with the finger; let go past a quarter of its height, or flick, and it closes, else it springs
+// back. Those moves are taken (preventDefault), so the app behind never sees a pull-down (iOS would refresh it). A tap
+// that turned into a drag doesn't press the button it started on.
+function swipeToClose(root, close) {
+  const back = root.querySelector(".back"), pop = root.querySelector(".pop");
+  let d = null, swallow = false;
+  back.addEventListener("touchstart", (e) => {
+    swallow = false;
+    d = e.touches.length === 1 ? { y0: e.touches[0].clientY, t0: Date.now(), dy: 0, on: pop.contains(e.target), active: false } : null;
+  }, { passive: true });
+  back.addEventListener("touchmove", (e) => {
+    if (!d || !d.on) { e.preventDefault(); return; }   // the backdrop, or two fingers: keep the app still
+    const dy = e.touches[0].clientY - d.y0;
+    if (!d.active) {
+      if (pop.scrollTop > 0 || dy <= 0) return;          // scrolling the sheet's own content
+      if (dy < 8) { e.preventDefault(); return; }
+      d.active = true;
+      pop.style.transition = "none";
+    }
+    e.preventDefault();
+    d.dy = Math.max(0, dy);
+    pop.style.transform = `translateY(${d.dy}px)`;
+    back.style.background = `rgba(0,0,0,${(0.45 * Math.max(0, 1 - d.dy / (pop.offsetHeight || 400))).toFixed(3)})`;
+  }, { passive: false });
+  const end = () => {
+    const g = d; d = null;
+    if (!g || !g.active) return;
+    swallow = true;
+    const fast = g.dy > 40 && g.dy / Math.max(1, Date.now() - g.t0) > 0.6;
+    pop.style.transition = "transform .2s ease";
+    if (g.dy > (pop.offsetHeight || 400) / 4 || fast) {
+      pop.style.transform = "translateY(100%)";
+      back.style.transition = "background .2s"; back.style.background = "rgba(0,0,0,0)";
+      setTimeout(close, 200);
+    } else {
+      pop.style.transform = ""; back.style.background = "";
+    }
+  };
+  back.addEventListener("touchend", end);
+  back.addEventListener("touchcancel", end);
+  back.addEventListener("click", (e) => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
+}
+
 // ---------- the controls sheet: press and hold a Night program tile ----------
 function openControls(entityId) {
   const h = hassNow();
@@ -856,6 +907,7 @@ function openControls(entityId) {
   cog.hidden = !(h.user && h.user.is_admin);
   cog.addEventListener("click", () => { close(); openSettings(); });
   root.querySelector(".back").addEventListener("click", (e) => { if (e.target.classList.contains("back")) close(); });
+  swipeToClose(root, close);
   document.body.appendChild(host);
   clearSelection();
 }

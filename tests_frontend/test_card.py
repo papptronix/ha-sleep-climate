@@ -289,3 +289,51 @@ def test_recommended_night_is_named(page):
     assert page.evaluate(f"{pop}.querySelector('h2 .tt').textContent") == "The recommended night"
     assert "Recommended" in page.evaluate(f"{pop}.querySelector('.key').innerText")
     assert "Normal" not in page.evaluate(f"{pop}.querySelector('.key').innerText")
+
+
+def _open_sheet(page):
+    setup(page, states=states(on=True))
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")  # (a start pop-up, not the sheet)
+    page.mouse.move(100, 40)
+    page.mouse.down()
+    page.clock.run_for(600)
+    page.mouse.up()
+    page.clock.run_for(800)
+    assert page.evaluate(f"!!{SHEET}")
+
+
+def test_sheet_buttons_are_alike_and_no_second_off(page):
+    _open_sheet(page)
+    sizes = in_sheet(page, "[...s.querySelectorAll('.pm')].map(b => [b.offsetWidth, b.offsetHeight])")
+    assert len(sizes) == 4 and len(set(map(tuple, sizes))) == 1  # temperature and fan: the same size
+    assert in_sheet(page, "s.querySelector('.go').hidden")  # while it runs, "Turn off" ends it
+    assert in_sheet(page, "!!s.querySelector('.off')")
+
+
+def _drag(page, dy, ms):
+    """A one-finger drag on the sheet's top, dy px down over ms (synthetic touches)."""
+    page.evaluate("""([dy, ms]) => {
+      const root = document.querySelector('.sleep-climate-pop').shadowRoot, pop = root.querySelector('.pop');
+      const r = pop.getBoundingClientRect(), x = r.left + r.width / 2, y0 = r.top + 20;
+      const at = (y) => new Touch({identifier: 1, target: pop, clientX: x, clientY: y});
+      const fire = (type, y) => pop.dispatchEvent(new TouchEvent(type, {bubbles: true, composed: true, cancelable: true,
+        touches: type === 'touchend' ? [] : [at(y)], changedTouches: [at(y)]}));
+      fire('touchstart', y0);
+      for (let i = 1; i <= 6; i++) fire('touchmove', y0 + dy * i / 6);
+      window.__dragEnd = () => fire('touchend', y0 + dy);
+    }""", [dy, ms])
+    page.clock.run_for(ms)
+    page.evaluate("__dragEnd()")
+
+
+def test_sheet_swipes_down_to_close(page):
+    if os.environ.get("BROWSER", "chromium") != "chromium":
+        pytest.skip("synthetic touches: Chromium")
+    _open_sheet(page)
+    _drag(page, 40, 400)  # a short, slow pull: springs back
+    page.clock.run_for(400)
+    assert page.evaluate(f"!!{SHEET}")
+    _drag(page, 400, 300)  # past a quarter of its height: closes
+    page.clock.run_for(400)
+    assert not page.evaluate(f"!!{SHEET}")
