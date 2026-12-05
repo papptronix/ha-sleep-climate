@@ -337,3 +337,13 @@ def test_sheet_swipes_down_to_close(page):
     _drag(page, 400, 300)  # past a quarter of its height: closes
     page.clock.run_for(400)
     assert not page.evaluate(f"!!{SHEET}")
+
+
+def test_back_to_plan_shares_the_row_with_turn_off(page):
+    _open_sheet(page)
+    assert in_sheet(page, "!s.querySelector('.more')")  # no "More" button
+    in_sheet(page, "(s.querySelector('.plan').hidden = true)")  # on plan: "Turn off" alone, the full width
+    wide = in_sheet(page, "s.querySelector('.off').offsetWidth")
+    in_sheet(page, "(s.querySelector('.plan').hidden = false)")  # changed from the plan
+    off, plan = in_sheet(page, "[...s.querySelectorAll('.off, .plan')].map(b => [b.offsetWidth, b.offsetTop])")
+    assert off[1] == plan[1] and abs(off[0] - plan[0]) <= 1 and off[0] < wide * 0.6  # one row, half each

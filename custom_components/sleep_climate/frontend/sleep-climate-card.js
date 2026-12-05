@@ -130,7 +130,7 @@ const STRINGS = {
     starting: "Starting the program…",
     hold_next: "Changes hold for this step. At {time} the program takes over again: {step}, {temp}{fan}.",
     hold_fan: ", fan {fan}%", hold_end: "Changes hold until the program ends at {time}.",
-    back_to_plan: "Back to plan", turn_off: "Turn off", more: "More",
+    back_to_plan: "Back to plan", turn_off: "Turn off",
     started: "{name}: night program started", until: "Until {time}", ok: "OK", bed_controls: "Bed controls",
     phase_warmup: "Warm-up", phase_ease: "Ease down", phase_early: "Deep-sleep hours", phase_late: "Late night",
     phase_prewake: "Before waking", phase_wake: "Wake",
@@ -476,8 +476,7 @@ class SleepClimateCard extends HTMLElement {
           <div class="chips fan"></div>
           <div class="chips modes"></div>
           <p class="note"></p>
-          <div class="row"><button class="plan" hidden>${t("back_to_plan")}</button></div>
-          <div class="row"><button class="off">${t("turn_off")}</button><button class="more">${t("more")}</button></div>
+          <div class="row"><button class="off">${t("turn_off")}</button><button class="plan" hidden>${t("back_to_plan")}</button></div>
         </div>
       </${tag}>`;
     const $ = (q) => this.shadowRoot.querySelector(q);
@@ -486,10 +485,6 @@ class SleepClimateCard extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => this._step(b.dataset.k, Number(b.dataset.d))));
     $(".plan").addEventListener("click", () => this._backToPlan());
     $(".off").addEventListener("click", () => this._off());
-    $(".more").addEventListener("click", () => {
-      const id = this._data && this._data.climate_entity;
-      id && this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
-    });
     this._built = true;
     this._fill();
   }
