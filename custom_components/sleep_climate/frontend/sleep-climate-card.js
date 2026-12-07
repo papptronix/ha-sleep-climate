@@ -614,12 +614,14 @@ class SleepClimateCard extends HTMLElement {
     $(".tv").className = `big tv ${v.tempTone}`;
     // Held (owner 2026-12-06): no step times or plan values, the program isn't changing the bed.
     const held = running && !!sw?.attributes?.hold;
-    $(".tl").textContent = v.plan && !held ? `${t("step_until", { step: phaseName(v.plan), time: this._time(v.plan.end) })}\n${t("plan_temp", { temp: fmtTemp(v.pT, v.step) })}` : t("temperature");
+    // "Plan x" only once the bed differs from it (owner 2026-12-06).
+    $(".tl").textContent = v.plan && !held ? t("step_until", { step: phaseName(v.plan), time: this._time(v.plan.end) })
+      + (v.off(v.temp, v.pT) ? `\n${t("plan_temp", { temp: fmtTemp(v.pT, v.step) })}` : "") : t("temperature");
     // Fan: − / + over percentage speeds, or the bed's own fan modes as chips.
     $(".fanp").hidden = !v.fans.length;
     withUnit($(".fv"), v.on && v.fan !== null ? `${v.fan}%` : "—");
     $(".fv").className = "med fv";
-    $(".fl").textContent = v.plan && !held && v.pF !== null ? t("fan_plan", { fan: v.pF }) : t("fan");
+    $(".fl").textContent = v.plan && !held && v.pF !== null && v.off(v.fan, v.pF) ? t("fan_plan", { fan: v.pF }) : t("fan");
     const named = !v.fans.length ? (v.a.fan_modes || []) : [];
     const fanBox = $(".chips.fan");
     fanBox.hidden = !named.length;

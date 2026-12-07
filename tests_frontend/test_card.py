@@ -399,6 +399,8 @@ def test_on_plan_hold_shows_and_no_note(page):
     assert not in_sheet(page, "s.querySelector('.hold').hidden")  # hold the step as it is
     assert in_sheet(page, "s.querySelector('.plan').hidden")  # nothing to go back to
     assert in_sheet(page, "s.querySelector('.note').hidden")  # no "Changes hold for this step" without a change
+    assert "Plan" not in in_sheet(page, "s.querySelector('.tl').textContent")  # no "Plan 80°" when it is 80°
+    assert in_sheet(page, "s.querySelector('.fl').textContent") == "Fan"  # no "plan 35%" either
 
 
 def test_drag_up_on_the_sheet_keeps_the_page_still(page):
