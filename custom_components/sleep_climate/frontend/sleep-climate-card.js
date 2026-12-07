@@ -861,9 +861,13 @@ function swipeToClose(root, close) {
   }, { passive: true });
   back.addEventListener("touchmove", (e) => {
     if (!d || !d.on) { e.preventDefault(); return; }   // the backdrop, or two fingers: keep the app still
-    const dy = e.touches[0].clientY - d.y0;
+    const y = e.touches[0].clientY, step = y - (d.y ?? d.y0), dy = y - d.y0;
+    d.y = y;
     if (!d.active) {
-      if (pop.scrollTop > 0 || dy <= 0) return;          // scrolling the sheet's own content
+      // Up: the sheet's own content, only if it has more below; else the page behind would scroll (owner 2026-12-06:
+      // a drag from the Heat chip scrolled the dashboard).
+      if (step < 0 || dy <= 0) { if (pop.scrollTop + pop.clientHeight >= pop.scrollHeight - 1) e.preventDefault(); return; }
+      if (pop.scrollTop > 0) return;                     // back up the sheet's own content
       if (dy < 8) { e.preventDefault(); return; }
       d.active = true;
       pop.style.transition = "none";

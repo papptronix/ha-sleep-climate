@@ -399,3 +399,22 @@ def test_on_plan_hold_shows_and_no_note(page):
     assert not in_sheet(page, "s.querySelector('.hold').hidden")  # hold the step as it is
     assert in_sheet(page, "s.querySelector('.plan').hidden")  # nothing to go back to
     assert in_sheet(page, "s.querySelector('.note').hidden")  # no "Changes hold for this step" without a change
+
+
+def test_drag_up_on_the_sheet_keeps_the_page_still(page):
+    if os.environ.get("BROWSER", "chromium") != "chromium":
+        pytest.skip("synthetic touches: Chromium")
+    _open_sheet(page)
+    prevented = page.evaluate("""() => {
+      const root = document.querySelector('.sleep-climate-pop').shadowRoot, pop = root.querySelector('.pop');
+      const chip = pop.querySelector('sleep-climate-card').shadowRoot.querySelector('.chips.modes button');
+      const r = chip.getBoundingClientRect(), x = r.left + 10, y0 = r.top + 10;
+      const at = (y) => new Touch({identifier: 1, target: chip, clientX: x, clientY: y});
+      const fire = (type, y) => { const ev = new TouchEvent(type, {bubbles: true, composed: true, cancelable: true,
+        touches: type === 'touchend' ? [] : [at(y)], changedTouches: [at(y)]}); chip.dispatchEvent(ev); return ev.defaultPrevented; };
+      fire('touchstart', y0);
+      const out = [fire('touchmove', y0 - 10), fire('touchmove', y0 - 30)];
+      fire('touchend', y0 - 30);
+      return out.concat([pop.scrollHeight > pop.clientHeight + 1]);
+    }""")
+    assert prevented[2] or prevented[:2] == [True, True]  # a sheet that fits: the drag up goes nowhere
