@@ -22,6 +22,13 @@ const SEND_DELAY = 700;
 const HOLD_LOCAL = 4000;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+// A big number; a % small and raised like a ° (redrawn only on change).
+const withUnit = (el, text) => {
+  if (el.dataset.v === text) return;
+  el.dataset.v = text;
+  const m = /^(.*?\d)(%)$/.exec(text);   // the % only: a ° is already small and raised
+  el.innerHTML = m ? `${esc(m[1])}<span class="u">${esc(m[2])}</span>` : esc(text);
+};
 const ms = (x) => new Date(x).getTime();
 const pctOf = (m) => { const r = /^\s*(\d{1,3})\s*%\s*$/.exec(String(m ?? "")); return r ? Number(r[1]) : null; };
 const num = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
@@ -340,6 +347,8 @@ const STYLE = `
   .pm:disabled { opacity: .3; cursor: default; }
   .mid { text-align: center; flex: 1; min-width: 0; }
   /* temperature and fan: one size, met in the middle (owner 2026-12-06; were 34 and 22 px) */
+  /* the % small and raised like a °, so "82°" and "35%" are about the same width and line up when centred */
+  .u { font-size: .5em; vertical-align: .85em; margin-left: 1px; font-weight: 600; }
   .big, .med { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
   .t-cool { color: var(--state-climate-cool-color, #2b9af9); }
   .t-warm { color: var(--state-climate-heat-color, #ff8100); }
@@ -601,14 +610,14 @@ class SleepClimateCard extends HTMLElement {
     $(".state").textContent = !v.ok ? t("unreachable")
       : `${v.preset || names[v.c.state] || v.c.state}${v.on && cur_t !== null ? ` · ${t("now", { temp: fmtTemp(cur_t, v.step) })}` : ""}`;
     // Temperature.
-    $(".tv").textContent = v.on ? fmtTemp(v.temp, v.step) : "—";
+    withUnit($(".tv"), v.on ? fmtTemp(v.temp, v.step) : "—");
     $(".tv").className = `big tv ${v.tempTone}`;
     // Held (owner 2026-12-06): no step times or plan values, the program isn't changing the bed.
     const held = running && !!sw?.attributes?.hold;
     $(".tl").textContent = v.plan && !held ? `${t("step_until", { step: phaseName(v.plan), time: this._time(v.plan.end) })}\n${t("plan_temp", { temp: fmtTemp(v.pT, v.step) })}` : t("temperature");
     // Fan: − / + over percentage speeds, or the bed's own fan modes as chips.
     $(".fanp").hidden = !v.fans.length;
-    $(".fv").textContent = v.on && v.fan !== null ? `${v.fan}%` : "—";
+    withUnit($(".fv"), v.on && v.fan !== null ? `${v.fan}%` : "—");
     $(".fv").className = `med fv ${v.fanTone}`;
     $(".fl").textContent = v.plan && !held && v.pF !== null ? t("fan_plan", { fan: v.pF }) : t("fan");
     const named = !v.fans.length ? (v.a.fan_modes || []) : [];
