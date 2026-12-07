@@ -33,7 +33,7 @@ class NightProgramSwitch(SleepClimateEntity, SwitchEntity):
         run = self.data.runner.run
         if not run:
             return None
-        return {"started": run["started"], "ends": run["end"], "summary": run["summary"]}
+        return {"started": run["started"], "ends": run["end"], "summary": run["summary"], "hold": bool(run.get("hold"))}
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self.data.runner.async_start(self._context)

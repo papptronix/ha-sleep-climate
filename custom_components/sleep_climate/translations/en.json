@@ -322,9 +322,19 @@
         }
       }
     },
+    "hold": {
+      "name": "Hold",
+      "description": "Keeps the bed as it is now for the rest of tonight's program: the next steps don't change it. Back to plan (or hold off) follows the program again.",
+      "fields": {
+        "hold": {
+          "name": "Hold",
+          "description": "On to hold, off to let the next step follow the program again."
+        }
+      }
+    },
     "back_to_plan": {
       "name": "Back to plan",
-      "description": "Sets the bed to the step running now, as planned."
+      "description": "Sets the bed to the step running now, as planned, and ends a hold."
     }
   },
   "issues": {

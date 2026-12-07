@@ -9,6 +9,7 @@ from freezegun.api import FrozenDateTimeFactory
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers import config_entry_oauth2_flow, entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
@@ -294,6 +295,42 @@ async def test_controls(hass: HomeAssistant, entry, freezer: FrozenDateTimeFacto
     await hass.async_block_till_done()
     assert modes[-1].data["hvac_mode"] == "off"
     assert hass.states.get(sw).state == "off"
+
+
+async def test_hold(hass: HomeAssistant, entry, freezer: FrozenDateTimeFactory) -> None:
+    """Hold keeps the bed as it is through the next steps; Back to plan ends the hold and sets the planned step."""
+    temps = async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    async_mock_service(hass, "climate", "set_fan_mode")
+    sw = switch_id(hass)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": sw}, blocking=True)
+    await hass.async_block_till_done()
+    fake_bed(hass, "heat")
+    freezer.tick(dt.timedelta(minutes=60))  # in the deep-sleep hours (80°)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    await hass.services.async_call(DOMAIN, "adjust", {"entity_id": sw, "temperature": 86}, blocking=True)
+    await hass.services.async_call(DOMAIN, "hold", {"entity_id": sw}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(sw).attributes["hold"] is True
+    runner = entry.runtime_data.runner
+    i = runner.run["index"]
+    nxt = runner.run["schedule"][i + 1]
+    sent = len(temps)
+    freezer.move_to(dt_util.parse_datetime(nxt["start"]) + dt.timedelta(seconds=5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert runner.run["index"] == i + 1  # the next step began
+    assert len(temps) == sent  # but left the bed as it was
+    await hass.services.async_call(DOMAIN, "back_to_plan", {"entity_id": sw}, blocking=True)
+    await hass.async_block_till_done()
+    assert temps[-1].data["temperature"] == nxt["temp"]
+    assert hass.states.get(sw).attributes["hold"] is False
+    # Released without Back to plan: the next step follows the program again.
+    await hass.services.async_call(DOMAIN, "hold", {"entity_id": sw}, blocking=True)
+    await hass.services.async_call(DOMAIN, "hold", {"entity_id": sw, "hold": False}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(sw).attributes["hold"] is False
 
 
 async def test_card_data(hass: HomeAssistant, entry, hass_ws_client) -> None:

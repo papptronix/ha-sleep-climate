@@ -1,4 +1,5 @@
-"""Services for the card's controls (and automations): change the bed now, or put it back to the plan."""
+"""Services for the card's controls (and automations): change the bed now, hold it for the night, or put it back to
+the plan."""
 from __future__ import annotations
 
 import voluptuous as vol
@@ -23,6 +24,10 @@ async def _adjust(entity, call) -> None:
     await entity.data.runner.async_adjust(change)
 
 
+async def _hold(entity, call) -> None:
+    await entity.data.runner.async_hold(call.data.get("hold", True))
+
+
 async def _back_to_plan(entity, call) -> None:
     await entity.data.runner.async_back_to_plan()
 
@@ -32,5 +37,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
     # Targets: the sleeper's Night program switch.
     service.async_register_platform_entity_service(
         hass, DOMAIN, "adjust", entity_domain=SWITCH_DOMAIN, schema=ADJUST_SCHEMA, func=_adjust)
+    service.async_register_platform_entity_service(
+        hass, DOMAIN, "hold", entity_domain=SWITCH_DOMAIN, schema={vol.Optional("hold", default=True): cv.boolean},
+        func=_hold)
     service.async_register_platform_entity_service(
         hass, DOMAIN, "back_to_plan", entity_domain=SWITCH_DOMAIN, schema=None, func=_back_to_plan)

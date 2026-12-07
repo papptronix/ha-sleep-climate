@@ -88,7 +88,8 @@ icon_hold_action:
    behind it, and tonight's steps. Tap OK and go to sleep.
 2. **Press and hold it** for the bed's controls: temperature − / +, fan − / + (or the bed's own fan modes), its modes
    and presets (the bed's own presets, such as Turbo), and off. During a program a change holds for the step
-   running now, and the sheet says when the program takes over again; **Back to plan** sets the step as planned. The
+   running now, and the sheet says when the program takes over again; **Hold** keeps it as it is for the rest of the
+   night instead (tap **Holding** to let the next step take over again); **Back to plan** sets the step as planned. The
    sheet opens while your finger is still down, so a long press never comes out as a tap.
 3. **Tap it again** to end the program early (the bed switches off). A second tap within 3 seconds of starting is
    ignored, so a double tap can't start and end it.
@@ -177,7 +178,9 @@ your normal program changes; ignore it and nothing does. Tonight's plan keeps ad
 **Services** (target: the Night program switch)
 - **`sleep_climate.adjust`:** change the bed now: `temperature`, `fan` (%), `fan_mode`, `hvac_mode` or `preset_mode`.
   During a program it holds for the step running now; `hvac_mode: "off"` ends the program.
-- **`sleep_climate.back_to_plan`:** the step running now, as planned.
+- **`sleep_climate.hold`:** keep the bed as it is for the rest of tonight's program (`hold: false` lets the next step
+  follow the program again). While held, the program doesn't learn from the bed's settings.
+- **`sleep_climate.back_to_plan`:** the step running now, as planned; ends a hold.
 
 **Events**
 - **`sleep_climate_started`:** the summary, tonight's schedule, the normal schedule and the changes. Use it to build a

@@ -130,7 +130,8 @@ const STRINGS = {
     starting: "Starting the program…",
     hold_next: "Changes hold for this step. At {time} the program takes over again: {step}, {temp}{fan}.",
     hold_fan: ", fan {fan}%", hold_end: "Changes hold until the program ends at {time}.",
-    back_to_plan: "Back to plan", turn_off: "Turn off",
+    back_to_plan: "Back to plan", turn_off: "Turn off", hold: "Hold", holding: "Holding",
+    hold_all: "Held as it is until the program ends at {time}. Tap Holding to let the next step take over again.",
     started: "{name}: night program started", until: "Until {time}", ok: "OK", bed_controls: "Bed controls",
     phase_warmup: "Warm-up", phase_ease: "Ease down", phase_early: "Deep-sleep hours", phase_late: "Late night",
     phase_prewake: "Before waking", phase_wake: "Wake",
@@ -359,6 +360,8 @@ const STYLE = `
   .row button { flex: 1; padding: 10px; border: 0; border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer;
                 background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: var(--primary-text-color); }
   .row button.plan { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .row button.hold { background: color-mix(in srgb, var(--primary-color) 14%, transparent); color: var(--primary-color); }
+  .row button.hold.on { box-shadow: inset 0 0 0 2px var(--primary-color); }
   .row button.off { background: color-mix(in srgb, var(--error-color, #db4437) 16%, transparent); color: var(--error-color, #db4437); }
   .row button[hidden] { display: none; }
   .row button:disabled { opacity: .4; cursor: default; }
@@ -476,7 +479,7 @@ class SleepClimateCard extends HTMLElement {
           <div class="chips fan"></div>
           <div class="chips modes"></div>
           <p class="note"></p>
-          <div class="row"><button class="off">${t("turn_off")}</button><button class="plan" hidden>${t("back_to_plan")}</button></div>
+          <div class="row"><button class="off">${t("turn_off")}</button><button class="hold" hidden>${t("hold")}</button><button class="plan" hidden>${t("back_to_plan")}</button></div>
         </div>
       </${tag}>`;
     const $ = (q) => this.shadowRoot.querySelector(q);
@@ -484,6 +487,7 @@ class SleepClimateCard extends HTMLElement {
     $(".gear").addEventListener("click", () => openSettings());
     this.shadowRoot.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => this._step(b.dataset.k, Number(b.dataset.d))));
     $(".plan").addEventListener("click", () => this._backToPlan());
+    $(".hold").addEventListener("click", () => this._hold());
     $(".off").addEventListener("click", () => this._off());
     this._built = true;
     this._fill();
@@ -642,11 +646,19 @@ class SleepClimateCard extends HTMLElement {
     });
     // What happens next.
     const changed = v.on && v.plan && (v.preset || v.off(v.temp, v.pT) || (v.fans.length && v.off(v.fan, v.pF)));
-    $(".plan").hidden = !(running && changed);
+    // Hold (owner 2026-12-06): keep a change for the rest of the night instead of only this step.
+    const held = running && !!sw?.attributes?.hold;
+    $(".plan").hidden = !(running && (changed || held));
+    const hb = $(".hold");
+    hb.hidden = !(running && (changed || held));
+    hb.textContent = held ? t("holding") : t("hold");
+    hb.classList.toggle("on", held);
+    hb.setAttribute("aria-pressed", String(held));
     $(".off").disabled = !v.on && !running;
     const nx = v.cur && v.cur.next;
     $(".note").textContent = !running ? t("no_program")
       : !v.cur ? t("starting")
+      : held ? t("hold_all", { time: this._time(run.end) })
       : nx ? t("hold_next", { time: this._time(nx.start), step: phaseName(nx), temp: fmtTemp(Number(nx.temp), v.step),
                              fan: nx.fan !== null && nx.fan !== undefined && v.fans.length ? t("hold_fan", { fan: nx.fan }) : "" })
       : t("hold_end", { time: this._time(v.cur.step.end) });
@@ -692,6 +704,12 @@ class SleepClimateCard extends HTMLElement {
     this._local = {};
     this._sentAt = Date.now();
     this._call("back_to_plan", {});
+  }
+
+  _hold() {
+    const sw = this._hass.states[this._config.entity];
+    this._sentAt = Date.now();
+    this._call("hold", { hold: !(sw && sw.attributes && sw.attributes.hold) });
   }
 
   _off() {

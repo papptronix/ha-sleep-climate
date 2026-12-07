@@ -201,6 +201,9 @@ class ClimateBed:
         if fan_mode is not None:
             await self._call(SERVICE_SET_FAN_MODE, {ATTR_FAN_MODE: fan_mode})
 
+    async def async_keep(self, minutes: int, last: bool) -> None:
+        """A step while the program is held: the settings stay as they are."""
+
     async def async_turn_off(self) -> None:
         if self.available and not self.is_off:
             await self._call(SERVICE_SET_HVAC_MODE, {ATTR_HVAC_MODE: HVACMode.OFF})
@@ -243,6 +246,11 @@ class BedJetBed(ClimateBed):
     async def async_apply(self, step: dict[str, Any], minutes: int, last: bool) -> None:
         await super().async_apply(step, minutes, last)
         await self._set_timer(minutes + (0 if last else TIMER_MARGIN_MIN))
+
+    async def async_keep(self, minutes: int, last: bool) -> None:
+        # Held: the BedJet's own timer still has to last to this step's end, or it switches off on its own.
+        if not self.is_off:
+            await self._set_timer(minutes + (0 if last else TIMER_MARGIN_MIN))
 
     async def _set_timer(self, want: int) -> None:
         timer = self._timer()

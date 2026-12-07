@@ -337,11 +337,26 @@ class NightRunner:
         _, left = self._step_left()
         await self.device.async_adjust(change, left)
 
+    async def async_hold(self, hold: bool = True) -> None:
+        """Hold the bed as it is now for the rest of the night: the next steps leave its settings alone (a BedJet's
+        timer still runs to each step's end). Released, the next step sets the bed as planned again; Back to plan
+        releases it and sets the planned step at once."""
+        if not self.running or bool(self.run.get("hold")) == bool(hold):
+            return
+        self.run["hold"] = bool(hold)
+        await self._store.async_save(self.run)
+        _LOGGER.info("%s: %s", self.entry.title, "held as it is" if hold else "hold released")
+        self._notify()
+
     async def async_back_to_plan(self) -> None:
-        """The step running now, as planned (after changes from the controls or a remote)."""
+        """The step running now, as planned (after changes from the controls or a remote); a hold ends."""
         step, left = self._step_left()
         if step is None:
             return
+        if self.run.get("hold"):
+            self.run["hold"] = False
+            await self._store.async_save(self.run)
+            self._notify()
         i = self.run["index"]
         await self.device.async_apply(step, left, last=i == len(self.run["schedule"]) - 1)
 
@@ -397,7 +412,8 @@ class NightRunner:
         """Step i is over: note what the bed is set to, against the plan (a change from the remote, app or controls
         during the step shows up here)."""
         step = self.run["schedule"][i]
-        if self.run.get("index") != i or step["key"] not in program.NIGHT_PHASES:
+        # Not while held: the same setting across steps planned differently would read as a change to each of them.
+        if self.run.get("index") != i or step["key"] not in program.NIGHT_PHASES or self.run.get("hold"):
             return
         night = dt_util.as_local(dt_util.parse_datetime(self.run["started"])).date().isoformat()
         self.observations = learn.observe(self.observations, night, step["key"], step["temp"], self.device.target_temp())
@@ -449,7 +465,10 @@ class NightRunner:
                                     step["key"])
                     break
                 minutes = max(1, round((end - dt_util.now()).total_seconds() / 60))
-                await self.device.async_apply(step, minutes, last=i == len(sched) - 1)
+                if self.run.get("hold"):   # held: the bed stays as it is, only its timer runs on
+                    await self.device.async_keep(minutes, last=i == len(sched) - 1)
+                else:
+                    await self.device.async_apply(step, minutes, last=i == len(sched) - 1)
                 self._unsent = None
                 break
             except asyncio.CancelledError:

@@ -32,3 +32,13 @@ back_to_plan:
     entity:
       integration: sleep_climate
       domain: switch
+hold:
+  target:
+    entity:
+      integration: sleep_climate
+      domain: switch
+  fields:
+    hold:
+      default: true
+      selector:
+        boolean:

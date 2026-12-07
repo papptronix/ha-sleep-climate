@@ -342,8 +342,39 @@ def test_sheet_swipes_down_to_close(page):
 def test_back_to_plan_shares_the_row_with_turn_off(page):
     _open_sheet(page)
     assert in_sheet(page, "!s.querySelector('.more')")  # no "More" button
-    in_sheet(page, "(s.querySelector('.plan').hidden = true)")  # on plan: "Turn off" alone, the full width
+    in_sheet(page, "(s.querySelector('.plan').hidden = true, s.querySelector('.hold').hidden = true)")  # on plan: "Turn off" alone
     wide = in_sheet(page, "s.querySelector('.off').offsetWidth")
-    in_sheet(page, "(s.querySelector('.plan').hidden = false)")  # changed from the plan
-    off, plan = in_sheet(page, "[...s.querySelectorAll('.off, .plan')].map(b => [b.offsetWidth, b.offsetTop])")
-    assert off[1] == plan[1] and abs(off[0] - plan[0]) <= 1 and off[0] < wide * 0.6  # one row, half each
+    in_sheet(page, "(s.querySelector('.plan').hidden = false, s.querySelector('.hold').hidden = false)")  # changed from the plan
+    off, hold, plan = in_sheet(page, "[...s.querySelectorAll('.off, .hold, .plan')].map(b => [b.offsetWidth, b.offsetTop])")
+    assert off[1] == hold[1] == plan[1] and abs(off[0] - plan[0]) <= 1 and abs(off[0] - hold[0]) <= 1 \
+        and off[0] < wide * 0.4  # one row, a third each
+
+
+def test_hold_sits_between_turn_off_and_back_to_plan(page):
+    _open_sheet(page)
+    assert not in_sheet(page, "s.querySelector('.hold').hidden")  # the fixture's bed is off the plan: Hold shows
+    in_sheet(page, "(s.querySelector('.plan').hidden = false, s.querySelector('.hold').hidden = false)")
+    row = in_sheet(page, "[...s.querySelectorAll('.row button')].map(b => [b.className, b.offsetTop, b.offsetWidth])")
+    assert [r[0] for r in row] == ["off", "hold", "plan"] and len({r[1] for r in row}) == 1  # one row
+    page.evaluate("window.__calls = []")
+    in_sheet(page, "s.querySelector('.hold').click()")
+    assert page.evaluate("window.__calls.filter(c => c[1] === 'hold').map(c => c[2])") == [{"hold": True}]
+
+
+def test_held_shows_holding(page):
+    st = states(on=True)
+    st[SW]["attributes"] = {"hold": True}
+    setup(page, states=st)
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")
+    page.mouse.move(100, 40)
+    page.mouse.down()
+    page.clock.run_for(600)
+    page.mouse.up()
+    page.clock.run_for(800)
+    assert in_sheet(page, "s.querySelector('.hold').textContent") == "Holding"
+    assert not in_sheet(page, "s.querySelector('.plan').hidden")
+    assert in_sheet(page, "s.querySelector('.note').textContent").startswith("Held as it is until the program ends")
+    page.evaluate("window.__calls = []")
+    in_sheet(page, "s.querySelector('.hold').click()")
+    assert page.evaluate("window.__calls.filter(c => c[1] === 'hold').map(c => c[2])") == [{"hold": False}]
