@@ -661,14 +661,16 @@ class SleepClimateCard extends HTMLElement {
     // Hold (owner 2026-12-06): keep a change for the rest of the night instead of only this step.
     $(".plan").hidden = !(running && (changed || held));
     const hb = $(".hold");
-    hb.hidden = !(running && (changed || held));
+    hb.hidden = !(running && (v.cur || held));   // any time in a program: hold the step as it is too (owner 2026-12-06)
     hb.textContent = held ? t("holding") : t("hold");
     hb.classList.toggle("on", held);
     hb.setAttribute("aria-pressed", String(held));
     $(".off").disabled = !v.on && !running;
     const nx = v.cur && v.cur.next;
-    $(".note").hidden = held;   // the Holding button says it
-    $(".note").textContent = held ? "" : !running ? t("no_program")
+    // Held: the Holding button says it. On plan: nothing to explain (owner 2026-12-06).
+    const quiet = held || (running && v.cur && !changed);
+    $(".note").hidden = quiet;
+    $(".note").textContent = quiet ? "" : !running ? t("no_program")
       : !v.cur ? t("starting")
       : nx ? t("hold_next", { time: this._time(nx.start), step: phaseName(nx), temp: fmtTemp(Number(nx.temp), v.step),
                              fan: nx.fan !== null && nx.fan !== undefined && v.fans.length ? t("hold_fan", { fan: nx.fan }) : "" })

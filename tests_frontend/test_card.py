@@ -381,3 +381,21 @@ def test_held_shows_holding(page):
     page.evaluate("window.__calls = []")
     in_sheet(page, "s.querySelector('.hold').click()")
     assert page.evaluate("window.__calls.filter(c => c[1] === 'hold').map(c => c[2])") == [{"hold": False}]
+
+
+def test_on_plan_hold_shows_and_no_note(page):
+    data = card_data()
+    bed = dict(BED, attributes=dict(BED["attributes"], temperature=80, fan_mode="35%"))   # the deep-sleep step as planned
+    st = states(on=True)
+    st["climate.bed"] = bed
+    setup(page, data=data, states=st)
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")
+    page.mouse.move(100, 40)
+    page.mouse.down()
+    page.clock.run_for(600)
+    page.mouse.up()
+    page.clock.run_for(800)
+    assert not in_sheet(page, "s.querySelector('.hold').hidden")  # hold the step as it is
+    assert in_sheet(page, "s.querySelector('.plan').hidden")  # nothing to go back to
+    assert in_sheet(page, "s.querySelector('.note').hidden")  # no "Changes hold for this step" without a change
