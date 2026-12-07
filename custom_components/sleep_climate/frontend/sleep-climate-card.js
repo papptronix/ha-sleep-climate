@@ -339,8 +339,8 @@ const STYLE = `
   .pm:active { transform: scale(.94); }
   .pm:disabled { opacity: .3; cursor: default; }
   .mid { text-align: center; flex: 1; min-width: 0; }
-  .big { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
-  .med { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  /* temperature and fan: one size, met in the middle (owner 2026-12-06; were 34 and 22 px) */
+  .big, .med { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
   .t-cool { color: var(--state-climate-cool-color, #2b9af9); }
   .t-warm { color: var(--state-climate-heat-color, #ff8100); }
   .lbl { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; white-space: pre-line; }
