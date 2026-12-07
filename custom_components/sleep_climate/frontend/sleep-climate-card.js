@@ -131,7 +131,6 @@ const STRINGS = {
     hold_next: "Changes hold for this step. At {time} the program takes over again: {step}, {temp}{fan}.",
     hold_fan: ", fan {fan}%", hold_end: "Changes hold until the program ends at {time}.",
     back_to_plan: "Back to plan", turn_off: "Turn off", hold: "Hold", holding: "Holding",
-    hold_all: "Held as it is until the program ends at {time}. Tap Holding to let the next step take over again.",
     started: "{name}: night program started", until: "Until {time}", ok: "OK", bed_controls: "Bed controls",
     phase_warmup: "Warm-up", phase_ease: "Ease down", phase_early: "Deep-sleep hours", phase_late: "Late night",
     phase_prewake: "Before waking", phase_wake: "Wake",
@@ -602,12 +601,14 @@ class SleepClimateCard extends HTMLElement {
     // Temperature.
     $(".tv").textContent = v.on ? fmtTemp(v.temp, v.step) : "—";
     $(".tv").className = `big tv ${v.tempTone}`;
-    $(".tl").textContent = v.plan ? `${t("step_until", { step: phaseName(v.plan), time: this._time(v.plan.end) })}\n${t("plan_temp", { temp: fmtTemp(v.pT, v.step) })}` : t("temperature");
+    // Held (owner 2026-12-06): no step times or plan values, the program isn't changing the bed.
+    const held = running && !!sw?.attributes?.hold;
+    $(".tl").textContent = v.plan && !held ? `${t("step_until", { step: phaseName(v.plan), time: this._time(v.plan.end) })}\n${t("plan_temp", { temp: fmtTemp(v.pT, v.step) })}` : t("temperature");
     // Fan: − / + over percentage speeds, or the bed's own fan modes as chips.
     $(".fanp").hidden = !v.fans.length;
     $(".fv").textContent = v.on && v.fan !== null ? `${v.fan}%` : "—";
     $(".fv").className = `med fv ${v.fanTone}`;
-    $(".fl").textContent = v.plan && v.pF !== null ? t("fan_plan", { fan: v.pF }) : t("fan");
+    $(".fl").textContent = v.plan && !held && v.pF !== null ? t("fan_plan", { fan: v.pF }) : t("fan");
     const named = !v.fans.length ? (v.a.fan_modes || []) : [];
     const fanBox = $(".chips.fan");
     fanBox.hidden = !named.length;
@@ -647,7 +648,6 @@ class SleepClimateCard extends HTMLElement {
     // What happens next.
     const changed = v.on && v.plan && (v.preset || v.off(v.temp, v.pT) || (v.fans.length && v.off(v.fan, v.pF)));
     // Hold (owner 2026-12-06): keep a change for the rest of the night instead of only this step.
-    const held = running && !!sw?.attributes?.hold;
     $(".plan").hidden = !(running && (changed || held));
     const hb = $(".hold");
     hb.hidden = !(running && (changed || held));
@@ -656,9 +656,9 @@ class SleepClimateCard extends HTMLElement {
     hb.setAttribute("aria-pressed", String(held));
     $(".off").disabled = !v.on && !running;
     const nx = v.cur && v.cur.next;
-    $(".note").textContent = !running ? t("no_program")
+    $(".note").hidden = held;   // the Holding button says it
+    $(".note").textContent = held ? "" : !running ? t("no_program")
       : !v.cur ? t("starting")
-      : held ? t("hold_all", { time: this._time(run.end) })
       : nx ? t("hold_next", { time: this._time(nx.start), step: phaseName(nx), temp: fmtTemp(Number(nx.temp), v.step),
                              fan: nx.fan !== null && nx.fan !== undefined && v.fans.length ? t("hold_fan", { fan: nx.fan }) : "" })
       : t("hold_end", { time: this._time(v.cur.step.end) });
