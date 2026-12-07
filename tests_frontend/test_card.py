@@ -375,6 +375,7 @@ def test_held_shows_holding(page):
     assert in_sheet(page, "s.querySelector('.hold').textContent") == "Holding"
     assert not in_sheet(page, "s.querySelector('.plan').hidden")
     assert in_sheet(page, "s.querySelector('.note').hidden")  # no "until ..." note while held
+    assert in_sheet(page, "s.querySelector('.status').textContent") == "Holding · until 6:45 AM"  # the program's end
     assert in_sheet(page, "s.querySelector('.tl').textContent") == "Temperature"  # no step time or plan value
     assert in_sheet(page, "s.querySelector('.fl').textContent") == "Fan"
     page.evaluate("window.__calls = []")
