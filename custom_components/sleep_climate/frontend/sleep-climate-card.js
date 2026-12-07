@@ -572,7 +572,7 @@ class SleepClimateCard extends HTMLElement {
     return {
       c, a, ok, on, step, temp, fans, fan, presets, preset, cur, plan, pT, pF,
       lo: num(a.min_temp) ?? -Infinity, hi: num(a.max_temp) ?? Infinity,
-      tempTone: tone(temp, pT), fanTone: tone(fan, pF),
+      tempTone: tone(temp, pT),   // the fan stays plain: more fan isn't "warmer" (owner 2026-12-06)
       off: (v, p) => p !== null && v !== null && Math.abs(v - p) > 1e-6,
     };
   }
@@ -618,7 +618,7 @@ class SleepClimateCard extends HTMLElement {
     // Fan: − / + over percentage speeds, or the bed's own fan modes as chips.
     $(".fanp").hidden = !v.fans.length;
     withUnit($(".fv"), v.on && v.fan !== null ? `${v.fan}%` : "—");
-    $(".fv").className = `med fv ${v.fanTone}`;
+    $(".fv").className = "med fv";
     $(".fl").textContent = v.plan && !held && v.pF !== null ? t("fan_plan", { fan: v.pF }) : t("fan");
     const named = !v.fans.length ? (v.a.fan_modes || []) : [];
     const fanBox = $(".chips.fan");
