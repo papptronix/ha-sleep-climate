@@ -373,8 +373,8 @@ def test_held_shows_holding(page):
     page.mouse.up()
     page.clock.run_for(800)
     assert in_sheet(page, "s.querySelector('.hold').textContent") == "Holding"
-    assert not in_sheet(page, "s.querySelector('.plan').hidden")
-    assert in_sheet(page, "s.querySelector('.note').hidden")  # no "until ..." note while held
+    assert not in_sheet(page, "s.querySelector('.plan').hidden || s.querySelector('.plan').classList.contains('away')")
+    assert in_sheet(page, "s.querySelector('.note').classList.contains('quiet')")  # no "until ..." note while held
     assert in_sheet(page, "s.querySelector('.status').textContent") == "Holding · until 6:45 AM"  # the program's end
     assert in_sheet(page, "s.querySelector('.tl').textContent") == "Temperature"  # no step time or plan value
     assert in_sheet(page, "s.querySelector('.fl').textContent") == "Fan"
@@ -397,8 +397,9 @@ def test_on_plan_hold_shows_and_no_note(page):
     page.mouse.up()
     page.clock.run_for(800)
     assert not in_sheet(page, "s.querySelector('.hold').hidden")  # hold the step as it is
-    assert in_sheet(page, "s.querySelector('.plan').hidden")  # nothing to go back to
-    assert in_sheet(page, "s.querySelector('.note').hidden")  # no "Changes hold for this step" without a change
+    # nothing to go back to: its place is kept (invisible), so Turn off and Hold don't move when it comes
+    assert in_sheet(page, "s.querySelector('.plan').classList.contains('away') && s.querySelector('.plan').disabled")
+    assert in_sheet(page, "s.querySelector('.note').classList.contains('quiet')")  # no "Changes hold" without a change
     assert "Plan" not in in_sheet(page, "s.querySelector('.tl').textContent")  # no "Plan 80°" when it is 80°
     assert in_sheet(page, "s.querySelector('.fl').textContent") == "Fan"  # no "plan 35%" either
 
@@ -420,3 +421,24 @@ def test_drag_up_on_the_sheet_keeps_the_page_still(page):
       return out.concat([pop.scrollHeight > pop.clientHeight + 1]);
     }""")
     assert prevented[2] or prevented[:2] == [True, True]  # a sheet that fits: the drag up goes nowhere
+
+
+def test_controls_keep_their_place_when_a_change_adds_lines(page):
+    """Owner 2026-12-08: the sheet grew and shifted after a change and taps hit the wrong button."""
+    _open_sheet(page)
+    pos = "[...s.querySelectorAll('.pm, .row button')].map(b => [b.getBoundingClientRect().top, b.getBoundingClientRect().left])"
+    in_sheet(page, "(s.querySelector('.tl').textContent = 'Deep sleep until 3:00 AM', "
+                   "s.querySelector('.note').classList.add('quiet'), s.querySelector('.plan').classList.add('away'))")
+    before = in_sheet(page, pos)
+    in_sheet(page, "(s.querySelector('.tl').textContent = 'Deep sleep until 3:00 AM\\nPlan 80°', "
+                   "s.querySelector('.note').classList.remove('quiet'), s.querySelector('.plan').classList.remove('away'))")
+    assert in_sheet(page, pos) == before
+    assert in_sheet(page, "s.querySelector('.row').compareDocumentPosition(s.querySelector('.note'))") & 4  # note after buttons
+
+
+def test_controls_tick(page):
+    _open_sheet(page)
+    page.evaluate("window.__h = []; window.addEventListener('haptic', e => window.__h.push(e.detail))")
+    in_sheet(page, "s.querySelector('.pm:not(:disabled)').click()")
+    in_sheet(page, "s.querySelector('.hold').click()")
+    assert page.evaluate("window.__h") == ["selection", "light"]

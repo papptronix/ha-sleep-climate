@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.16";
+const VERSION = "0.6.21";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -353,6 +353,10 @@ const STYLE = `
   .t-cool { color: var(--state-climate-cool-color, #2b9af9); }
   .t-warm { color: var(--state-climate-heat-color, #ff8100); }
   .lbl { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; white-space: pre-line; }
+  /* Nothing in the controls moves when a change brings its extra line (owner 2026-12-08: the sheet grew and shifted
+     under the finger and taps hit the wrong button): two lines kept for each label, the note's two lines kept below
+     the buttons, Back to plan's place kept during a program. */
+  .ctl .lbl { line-height: 1.4; min-height: 2.8em; }
   .chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
   .chips[hidden] { display: none; }
   .chips button { flex: 1 1 0; min-width: 64px; height: 38px; border-radius: 12px; border: 0; cursor: pointer; font-size: 14px;
@@ -363,7 +367,9 @@ const STYLE = `
   .chips button.on.m-heat_cool, .chips button.on.m-auto { background: var(--state-climate-auto-color, #008000); }
   .chips.fan button.on { background: color-mix(in srgb, var(--primary-color) 26%, transparent); color: var(--primary-text-color); }
   .chips button:disabled { opacity: .4; cursor: default; }
-  .note { font-size: 12px; color: var(--secondary-text-color); margin: 10px 0 0; line-height: 1.4; }
+  .note { font-size: 12px; color: var(--secondary-text-color); margin: 10px 0 0; line-height: 1.4; min-height: 2.8em; }
+  .note.quiet { visibility: hidden; }
+  .row button.plan.away { visibility: hidden; }
   .row { display: flex; gap: 8px; margin-top: 10px; }
   .row button { flex: 1; padding: 10px; border: 0; border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer;
                 background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: var(--primary-text-color); }
@@ -486,8 +492,8 @@ class SleepClimateCard extends HTMLElement {
             <button class="pm" data-k="fan" data-d="1" aria-label="${t("more_fan")}">${icon(MDI_PLUS, 26)}</button></div>
           <div class="chips fan"></div>
           <div class="chips modes"></div>
-          <p class="note"></p>
           <div class="row"><button class="off">${t("turn_off")}</button><button class="hold" hidden>${t("hold")}</button><button class="plan" hidden>${t("back_to_plan")}</button></div>
+          <p class="note"></p>
         </div>
       </${tag}>`;
     const $ = (q) => this.shadowRoot.querySelector(q);
@@ -497,6 +503,12 @@ class SleepClimateCard extends HTMLElement {
     $(".plan").addEventListener("click", () => this._backToPlan());
     $(".hold").addEventListener("click", () => this._hold());
     $(".off").addEventListener("click", () => this._off());
+    // A haptic tick on every control but the settings (owner 2026-12-08; the sheet's X is outside the card)
+    this.shadowRoot.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || b.disabled || b.matches(".gear")) return;
+      window.dispatchEvent(new CustomEvent("haptic", { detail: b.matches(".pm, .chips button") ? "selection" : "light" }));
+    });
     this._built = true;
     this._fill();
   }
@@ -661,7 +673,9 @@ class SleepClimateCard extends HTMLElement {
     // What happens next.
     const changed = v.on && v.plan && (v.preset || v.off(v.temp, v.pT) || (v.fans.length && v.off(v.fan, v.pF)));
     // Hold (owner 2026-12-06): keep a change for the rest of the night instead of only this step.
-    $(".plan").hidden = !(running && (changed || held));
+    $(".plan").hidden = !running;
+    $(".plan").classList.toggle("away", !(changed || held));   // its place kept, so Turn off and Hold don't move
+    $(".plan").disabled = !(changed || held);
     const hb = $(".hold");
     hb.hidden = !(running && (v.cur || held));   // any time in a program: hold the step as it is too (owner 2026-12-06)
     hb.textContent = held ? t("holding") : t("hold");
@@ -671,7 +685,7 @@ class SleepClimateCard extends HTMLElement {
     const nx = v.cur && v.cur.next;
     // Held: the Holding button says it. On plan: nothing to explain (owner 2026-12-06).
     const quiet = held || (running && v.cur && !changed);
-    $(".note").hidden = quiet;
+    $(".note").classList.toggle("quiet", quiet);   // (its space kept)
     $(".note").textContent = quiet ? "" : !running ? t("no_program")
       : !v.cur ? t("starting")
       : nx ? t("hold_next", { time: this._time(nx.start), step: phaseName(nx), temp: fmtTemp(Number(nx.temp), v.step),
