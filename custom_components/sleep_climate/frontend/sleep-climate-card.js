@@ -25,7 +25,14 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 // A big number; a % small and raised like a ° (redrawn only on change).
 const withUnit = (el, text) => {
   if (el.dataset.v === text) return;
+  const was = el.dataset.v;
   el.dataset.v = text;
+  if (was !== undefined && el.matches(".big, .med")) {   // (owner 2026-12-08: subtle motion, as Best Nest)
+    const a = parseFloat(was), b = parseFloat(text);
+    el.classList.remove("roll-up", "roll-down");
+    void el.offsetWidth;
+    if (!Number.isNaN(a) && !Number.isNaN(b) && a !== b) el.classList.add(b > a ? "roll-up" : "roll-down");
+  }
   const m = /^(.*?\d)(%)$/.exec(text);   // the % only: a ° is already small and raised
   el.innerHTML = m ? `${esc(m[1])}<span class="u">${esc(m[2])}</span>` : esc(text);
 };
@@ -358,7 +365,13 @@ const STYLE = `
   .ctl .lbl { line-height: 1.4; min-height: 1.4em; margin-top: -9px; }
   /* The number is level with − and + (its line as tall as they are), its label hanging below (owner 2026-12-08) */
   .ctl { align-items: flex-start; }
-  .ctl .big, .ctl .med { line-height: 52px; height: 52px; transition: opacity .15s; }
+  .ctl .big, .ctl .med { line-height: 52px; height: 52px; }
+  .roll-up { animation: sc-roll-up .22s cubic-bezier(.2, .7, .3, 1); }
+  .roll-down { animation: sc-roll-down .22s cubic-bezier(.2, .7, .3, 1); }
+  @keyframes sc-roll-up { from { transform: translateY(30%); opacity: 0; } }
+  @keyframes sc-roll-down { from { transform: translateY(-30%); opacity: 0; } }
+  .note { transition: opacity .2s ease, visibility 0s; }
+  @media (prefers-reduced-motion: reduce) { .roll-up, .roll-down { animation: none; } .row button.plan, .note { transition: none; } }
   .ctl .u { line-height: 1; }
   .chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
   .chips[hidden] { display: none; }
@@ -403,8 +416,10 @@ const STYLE = `
   .chips.fan button.on { background: color-mix(in srgb, var(--primary-color) 26%, transparent); color: var(--primary-text-color); }
   .chips button:disabled { opacity: .4; cursor: default; }
   .note { font-size: 12px; color: var(--secondary-text-color); margin: 10px 0 0; line-height: 1.4; min-height: 1.4em; }
-  .note.quiet { visibility: hidden; }
-  .row button.plan.away { visibility: hidden; }
+  .note.quiet { visibility: hidden; opacity: 0; transition: opacity .2s ease, visibility 0s linear .2s; }
+  .row button.plan { transition: opacity .2s ease, transform .2s ease, visibility 0s; }
+  .row button.plan.away { visibility: hidden; opacity: 0; transform: scale(.96);
+                          transition: opacity .2s ease, transform .2s ease, visibility 0s linear .2s; }
   .row { display: flex; gap: 8px; margin-top: 10px; }
   .row button { flex: 1; padding: 10px; border: 0; border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer;
                 background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: var(--primary-text-color); }
@@ -502,14 +517,29 @@ class SleepClimateCard extends HTMLElement {
     const sheet = c.embedded ? `
       :host, .hc, .hc * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
       .hc { padding: 4px 18px 8px; position: relative; }
-      .gear { display: none !important; }  /* the sheet has its own, next to its close button */` : "";
+      .gear { display: none !important; }  /* the sheet has its own, next to its close button */
+      /* A quieter badge in the sheet (owner 2026-12-08: the gold pill shouted); a tap opens tonight's note */
+      .aib { animation: none; box-shadow: none; padding: 1px 7px 1px 5px; letter-spacing: .04em; font-size: 10.5px;
+             background: color-mix(in srgb, #d4af37 15%, transparent); border: 1px solid rgba(212, 175, 55, .35);
+             color: color-mix(in srgb, #c99a2e 75%, var(--primary-text-color)); }
+      .aib::after { display: none; }
+      .aib svg { animation: none; }
+      .aib b { font-weight: 700; }
+      button.aibw { border: 0; background: none; padding: 6px 0; margin: -6px 0; font: inherit; color: inherit; cursor: pointer;
+                    -webkit-tap-highlight-color: transparent; }
+      button.aibw:active .mode { transform: scale(.95); }
+      .why { margin: 10px 0 2px; animation: sc-why .25s ease-out; }
+      .why .ai { font-size: 14px; margin-top: 0; }
+      .why ul.ch { font-size: 13px; }
+      @keyframes sc-why { from { opacity: 0; transform: translateY(-4px); } }` : "";
     // Inside the controls sheet the sheet is the card: a plain block, so no dashboard theme draws a card in it.
     const tag = c.embedded ? "div" : "ha-card";
     this.shadowRoot.innerHTML = `<style>${STYLE}${sheet}</style>
       <${tag} class="hc">
-        <div class="top"><div class="t"><h2><span class="name"></span><span class="aibw"></span></h2><div class="sub status"></div></div>
+        <div class="top"><div class="t"><h2><span class="name"></span><${c.embedded ? 'button class="aibw" aria-expanded="false"' : 'span class="aibw"'}></${c.embedded ? "button" : "span"}></h2><div class="sub status"></div></div>
           <div class="state" ${c.controls === false ? "hidden" : ""}></div>
           <button class="gear" title="${t("settings")}" aria-label="${t("settings")}" hidden>${icon(MDI_COG, 22)}</button></div>
+        <div class="why" hidden></div>
         <button class="go"></button>
         <div class="chartpart" ${c.chart === false ? "hidden" : ""}>
         <div class="key"><span><i class="k1"></i><span class="k1t">${t("tonight")}</span></span><span class="kn"><i class="k2"></i><span class="knt">${t("normal")}</span></span>
@@ -535,6 +565,7 @@ class SleepClimateCard extends HTMLElement {
     const $ = (q) => this.shadowRoot.querySelector(q);
     $(".go").addEventListener("click", () => this._toggle());
     $(".gear").addEventListener("click", () => openSettings());
+    if (c.embedded) $(".aibw").addEventListener("click", () => { this._whyOpen = !this._whyOpen; this._fill(); });
     this.shadowRoot.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => this._step(b.dataset.k, Number(b.dataset.d))));
     $(".plan").addEventListener("click", () => this._backToPlan());
     $(".hold").addEventListener("click", () => this._hold());
@@ -572,6 +603,12 @@ class SleepClimateCard extends HTMLElement {
     $(".k1t").textContent = run.ai ? (d.running ? t("ai_tonight") : t("ai_if_started_now"))
       : d.running ? t("tonight") : t("if_started_now");
     $(".aibw").innerHTML = modePill(run);
+    // In the sheet: the badge opens tonight's note (the AI's, with its studies, or the plan's reasons).
+    const why = $(".why");
+    const open = !!this._config.embedded && !!this._whyOpen;
+    if (open) why.innerHTML = wordsHtml(run, { notePending: notePending(d) });
+    why.hidden = !open;
+    $(".aibw").setAttribute("aria-expanded", String(open));
     this._drawChart();
     $(".words").innerHTML = wordsHtml(run, { notePending: notePending(d) });
     // While the AI note is on its way, look again shortly (its arrival also updates the phase sensor).
@@ -657,8 +694,8 @@ class SleepClimateCard extends HTMLElement {
     $(".state").textContent = !v.ok ? t("unreachable") : !v.on ? names.off
       : cur_t !== null ? t("now", { temp: fmtTemp(cur_t, v.step) }) : (v.preset || names[v.c.state] || "");
     // Temperature.
+    // plain: blue while heating read as cooling (owner 2026-12-08)
     withUnit($(".tv"), v.on ? fmtTemp(v.temp, v.step) : "—");
-    $(".tv").className = "big tv";   // plain: blue while heating read as cooling (owner 2026-12-08)
     // Held (owner 2026-12-06): no step times or plan values, the program isn't changing the bed.
     const held = running && !!sw?.attributes?.hold;
     // Only how far from the plan, once the bed differs from it (owner 2026-12-06); the stage and its times are on the
@@ -668,7 +705,6 @@ class SleepClimateCard extends HTMLElement {
     // Fan: − / + over percentage speeds, or the bed's own fan modes as chips.
     $(".fanp").hidden = !v.fans.length;
     withUnit($(".fv"), v.on && v.fan !== null ? `${v.fan}%` : "—");
-    $(".fv").className = "med fv";
     $(".fl").textContent = v.plan && !held && v.pF !== null && v.off(v.fan, v.pF) ? t("fan_plan", { fan: v.pF }) : t("fan");
     const named = !v.fans.length ? (v.a.fan_modes || []) : [];
     const fanBox = $(".chips.fan");
@@ -722,11 +758,11 @@ class SleepClimateCard extends HTMLElement {
     const nx = v.cur && v.cur.next;
     // Held: the Holding button says it. On plan: nothing to explain (owner 2026-12-06).
     const quiet = held || (running && v.cur && !changed);
-    $(".note").classList.toggle("quiet", quiet);   // (its space kept)
-    $(".note").textContent = quiet ? "" : !running ? t("no_program")
-      : !v.cur ? t("starting")
-      : nx ? t("hold_next", { time: this._time(nx.start) })
-      : t("hold_end", { time: this._time(v.cur.step.end) });
+    $(".note").classList.toggle("quiet", quiet);   // (its space kept; its words fade out with it)
+    if (!quiet) {
+      $(".note").textContent = !running ? t("no_program") : !v.cur ? t("starting")
+        : nx ? t("hold_next", { time: this._time(nx.start) }) : t("hold_end", { time: this._time(v.cur.step.end) });
+    }
     this._drawLine(v, running, held, changed);
   }
 

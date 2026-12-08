@@ -494,3 +494,34 @@ def test_modes_are_one_segmented_pill(page):
                             ".map(e => { const r = e.getBoundingClientRect(); return [r.left, r.width].map(Math.round); })")
     assert th == on
     assert in_sheet(page, "s.querySelector('.chips.modes').dataset.on") == "heat"
+
+
+def test_sheet_badge_opens_tonights_note(page):
+    """Owner 2026-12-08: a quieter AI badge in the sheet; a tap shows tonight's note with its studies."""
+    refs = [{"id": "18192289", "t": "Raymann et al. 2008", "u": "https://pubmed.ncbi.nlm.nih.gov/18192289/"}]
+    setup(page, states=states(on=True), data=card_data(ai=True, ai_mode=True, summary="AI: warmer late",
+                                                        note="It stays warmer late [1].", note_refs=refs))
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")
+    page.mouse.move(100, 40)
+    page.mouse.down()
+    page.clock.run_for(600)
+    page.mouse.up()
+    page.clock.run_for(800)
+    assert in_sheet(page, "getComputedStyle(s.querySelector('.aib')).animationName") == "none"
+    assert in_sheet(page, "s.querySelector('.why').hidden")
+    in_sheet(page, "s.querySelector('button.aibw').click()")
+    assert "stays warmer" in in_sheet(page, "s.querySelector('.why').innerText")
+    assert "Raymann et al. 2008" in in_sheet(page, "s.querySelector('.why').innerText")
+    assert in_sheet(page, "s.querySelector('button.aibw').getAttribute('aria-expanded')") == "true"
+    in_sheet(page, "s.querySelector('button.aibw').click()")
+    assert in_sheet(page, "s.querySelector('.why').hidden")
+
+
+def test_digits_roll_on_a_change(page):
+    _open_sheet(page)
+    assert in_sheet(page, "s.querySelector('.tv').className") == "big tv"  # not on the first fill
+    in_sheet(page, "s.querySelector('.ctl.temp .pm[data-d=\"1\"]').click()")
+    assert "roll-up" in in_sheet(page, "s.querySelector('.tv').className")
+    in_sheet(page, "s.querySelector('.ctl.fanp .pm[data-d=\"-1\"]').click()")
+    assert "roll-down" in in_sheet(page, "s.querySelector('.fv').className")
