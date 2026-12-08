@@ -98,7 +98,7 @@ def test_card_renders(page):
     text = page.evaluate("__card.shadowRoot.querySelector('.words').innerText")
     assert "Late night +2°" in text and "Haskell 1981" in text
     assert page.evaluate("__card.shadowRoot.querySelectorAll('svg path.tonight').length") == 1
-    assert page.evaluate("__card.shadowRoot.querySelector('.status').textContent").startswith("Deep-sleep hours · 80°")
+    assert page.evaluate("__card.shadowRoot.querySelector('.status').textContent").startswith("Deep-sleep hours stage · until ")
 
 
 def test_popup_fills_in_the_note(page):

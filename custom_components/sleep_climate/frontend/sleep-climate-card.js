@@ -127,7 +127,7 @@ const STRINGS = {
     settings: "Settings", close: "Close", cooler: "Cooler", warmer: "Warmer", less_fan: "Less fan", more_fan: "More fan",
     loading: "Loading…", tonight: "Tonight", if_started_now: "If started now", normal: "Normal", steps: "Steps",
     tonights_steps: "Tonight's steps", start: "Start tonight's program", end: "End tonight's program",
-    status_running: "{step} · {temp} · until {time}", status_held: "Holding · until {time}", status_starting: "Starting · until {time}",
+    status_running: "{step} stage · until {time}", status_held: "Holding · until {time}", status_starting: "Starting · until {time}",
     status_preview: "{summary} · would run until {time}",
     heating: "Heating", cooling: "Cooling", heat_cool_state: "Heating and cooling", auto_state: "Auto", drying: "Drying",
     fan_only_state: "Fan only", off_state: "Off", now: "now {temp}", unreachable: "The bed can't be reached right now",
@@ -607,7 +607,7 @@ class SleepClimateCard extends HTMLElement {
     if (running && sw?.attributes?.hold) {   // held: only the program's end still applies
       $(".status").textContent = t("status_held", { time: this._time(run.end) });
     } else if (running && cur) {
-      $(".status").textContent = t("status_running", { step: phaseName(cur.step), temp: fmtTemp(Number(cur.step.temp), d.unit === "°C" ? 0.5 : 1), time: this._time(run.end) });
+      $(".status").textContent = t("status_running", { step: phaseName(cur.step), time: this._time(run.end) });
     } else if (running) {
       $(".status").textContent = t("status_starting", { time: this._time(run.end) });
     } else {
