@@ -427,10 +427,10 @@ def test_controls_keep_their_place_when_a_change_adds_lines(page):
     """Owner 2026-12-08: the sheet grew and shifted after a change and taps hit the wrong button."""
     _open_sheet(page)
     pos = "[...s.querySelectorAll('.pm, .row button')].map(b => [b.getBoundingClientRect().top, b.getBoundingClientRect().left])"
-    in_sheet(page, "(s.querySelector('.tl').textContent = 'Deep sleep until 3:00 AM', "
+    in_sheet(page, "(s.querySelector('.tl').textContent = 'Temperature', "
                    "s.querySelector('.note').classList.add('quiet'), s.querySelector('.plan').classList.add('away'))")
     before = in_sheet(page, pos)
-    in_sheet(page, "(s.querySelector('.tl').textContent = 'Deep sleep until 3:00 AM\\nPlan 80°', "
+    in_sheet(page, "(s.querySelector('.tl').textContent = '▲ 2° above plan', "
                    "s.querySelector('.note').classList.remove('quiet'), s.querySelector('.plan').classList.remove('away'))")
     assert in_sheet(page, pos) == before
     assert in_sheet(page, "s.querySelector('.row').compareDocumentPosition(s.querySelector('.note'))") & 4  # note after buttons
@@ -454,3 +454,43 @@ def test_numbers_level_with_their_buttons(page):
                           "return [p.top + p.height / 2, v.top + v.height / 2, l.top >= v.top + v.height / 2]; })")
     for mid_pm, mid_v, below in rows:
         assert abs(mid_pm - mid_v) < 1 and below
+
+
+def test_timeline_of_tonight(page):
+    """Owner 2026-12-08: tonight's stages as a strip (as Best Nest's timeline), a tap on one says what it does."""
+    _open_sheet(page)
+    segs = in_sheet(page, "s.querySelectorAll('.tline .seg').length")
+    assert segs >= 3 and not in_sheet(page, "s.querySelector('.tline').hidden")
+    assert 0 < in_sheet(page, "parseFloat(s.querySelector('.nowm').style.left)") < 100
+    assert in_sheet(page, "s.querySelector('.tline .seg.past') !== null")  # the warm-up is behind us
+    assert in_sheet(page, "s.querySelector('.tline .cap').textContent").startswith("Next: Late night at 2:22 AM")
+    in_sheet(page, "[...s.querySelectorAll('.tline .seg')].find(b => b.ariaLabel === 'Deep-sleep hours').click()")
+    assert in_sheet(page, "s.querySelector('.tline .cap').textContent").startswith("Deep-sleep hours · 11:22 PM–2:22 AM")
+    # again: back to what's next
+    in_sheet(page, "[...s.querySelectorAll('.tline .seg')].find(b => b.ariaLabel === 'Deep-sleep hours').click()")
+    assert in_sheet(page, "s.querySelector('.tline .cap').textContent").startswith("Next:")
+
+
+def test_change_striped_and_note_short(page):
+    _open_sheet(page)   # the bed is at 82°, the plan 80°
+    assert not in_sheet(page, "s.querySelector('.tline .chg').hidden")
+    assert in_sheet(page, "s.querySelector('.note').textContent") == "Your change holds until 2:22 AM."
+    assert in_sheet(page, "s.querySelector('.tl').textContent") == "▲ 2° above plan"
+
+
+def test_number_plain_and_bed_now_in_title(page):
+    """Owner 2026-12-08: a blue 82° while heating read as cooling; the bed's temperature now sits in the title row."""
+    _open_sheet(page)
+    assert in_sheet(page, "s.querySelector('.tv').className") == "big tv"
+    assert in_sheet(page, "s.querySelector('.top .state').textContent").startswith("Now ")
+    assert in_sheet(page, "s.querySelector('.ctl-wrap .state')") is None
+
+
+def test_modes_are_one_segmented_pill(page):
+    _open_sheet(page)
+    page.clock.run_for(1000)
+    page.wait_for_timeout(400)
+    th, on = in_sheet(page, "[s.querySelector('.chips.modes .thumb'), s.querySelector('.chips.modes button.on')]"
+                            ".map(e => { const r = e.getBoundingClientRect(); return [r.left, r.width].map(Math.round); })")
+    assert th == on
+    assert in_sheet(page, "s.querySelector('.chips.modes').dataset.on") == "heat"

@@ -130,13 +130,14 @@ const STRINGS = {
     status_running: "{step} stage · until {time}", status_held: "Holding · until {time}", status_starting: "Starting · until {time}",
     status_preview: "{summary} · would run until {time}",
     heating: "Heating", cooling: "Cooling", heat_cool_state: "Heating and cooling", auto_state: "Auto", drying: "Drying",
-    fan_only_state: "Fan only", off_state: "Off", now: "now {temp}", unreachable: "The bed can't be reached right now",
-    temperature: "Temperature", step_until: "{step} until {time}", plan_temp: "Plan {temp}", fan: "Fan",
+    fan_only_state: "Fan only", off_state: "Off", now: "Now {temp}", unreachable: "Can't be reached",
+    temperature: "Temperature", below_plan: "▼ {d} below plan", above_plan: "▲ {d} above plan", fan: "Fan",
     fan_plan: "Fan · plan {fan}%", mode_heat: "Heat", mode_cool: "Cool", mode_heat_cool: "Heat/Cool", mode_auto: "Auto",
     mode_dry: "Dry", mode_fan_only: "Fan", no_program: "No program running: these work like a normal remote.",
     starting: "Starting the program…",
-    hold_next: "Changes hold for this step. At {time} the program takes over again: {step}, {temp}{fan}.",
-    hold_fan: ", fan {fan}%", hold_end: "Changes hold until the program ends at {time}.",
+    hold_next: "Your change holds until {time}.", hold_end: "Your change holds until the program ends at {time}.",
+    line_next: "Next: {step} at {time} · {what}", line_end: "The program ends at {time}",
+    line_pick: "{step} · {from}–{to} · {what}", line_held: "Held as it is until {time}", line_fan: "fan {fan}%",
     back_to_plan: "Back to plan", turn_off: "Turn off", hold: "Hold", holding: "Holding",
     started: "{name}: night program started", until: "Until {time}", ok: "OK", bed_controls: "Bed controls",
     phase_warmup: "Warm-up", phase_ease: "Ease down", phase_early: "Deep-sleep hours", phase_late: "Late night",
@@ -350,28 +351,58 @@ const STYLE = `
   /* the % small and raised like a °, so "82°" and "35%" are about the same width and line up when centred */
   .u { font-size: .5em; vertical-align: .85em; margin-left: 1px; font-weight: 600; }
   .big, .med { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
-  .t-cool { color: var(--state-climate-cool-color, #2b9af9); }
-  .t-warm { color: var(--state-climate-heat-color, #ff8100); }
   .lbl { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; white-space: pre-line; }
   /* Nothing in the controls moves when a change brings its extra line (owner 2026-12-08: the sheet grew and shifted
      under the finger and taps hit the wrong button): two lines kept for each label, the note's two lines kept below
      the buttons, Back to plan's place kept during a program. */
-  .ctl .lbl { line-height: 1.4; min-height: 2.8em; margin-top: -9px; }
+  .ctl .lbl { line-height: 1.4; min-height: 1.4em; margin-top: -9px; }
   /* The number is level with − and + (its line as tall as they are), its label hanging below (owner 2026-12-08) */
   .ctl { align-items: flex-start; }
-  .ctl .big, .ctl .med { line-height: 52px; height: 52px; }
+  .ctl .big, .ctl .med { line-height: 52px; height: 52px; transition: opacity .15s; }
   .ctl .u { line-height: 1; }
   .chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
   .chips[hidden] { display: none; }
   .chips button { flex: 1 1 0; min-width: 64px; height: 38px; border-radius: 12px; border: 0; cursor: pointer; font-size: 14px;
                   font-weight: 600; color: var(--primary-text-color);
                   background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
-  .chips button.on { background: var(--state-climate-heat-color, #ff8100); color: #fff; }
-  .chips button.on.m-cool, .chips button.on.m-dry, .chips button.on.m-fan_only { background: var(--state-climate-cool-color, #2b9af9); }
-  .chips button.on.m-heat_cool, .chips button.on.m-auto { background: var(--state-climate-auto-color, #008000); }
+  /* The bed's modes: one quiet segmented pill, a highlight sliding to the mode on, in its colour (owner 2026-12-08) */
+  .chips.modes { position: relative; gap: 0; flex-wrap: nowrap; padding: 3px; border-radius: 14px; margin-top: 10px;
+                 background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
+                 --mc: var(--state-climate-heat-color, #ff8100); }
+  .chips.modes[data-on="cool"], .chips.modes[data-on="dry"], .chips.modes[data-on="fan_only"] { --mc: var(--state-climate-cool-color, #2b9af9); }
+  .chips.modes[data-on="heat_cool"], .chips.modes[data-on="auto"] { --mc: var(--state-climate-auto-color, #008000); }
+  .chips.modes button { position: relative; z-index: 1; min-width: 0; height: 34px; border-radius: 11px; background: none;
+                        color: var(--secondary-text-color); transition: color .2s; }
+  .chips.modes button.on { color: var(--mc); }
+  .chips.modes .thumb { position: absolute; top: 3px; bottom: 3px; left: 0; width: 0; border-radius: 11px; pointer-events: none;
+                        background: color-mix(in srgb, var(--mc) 20%, transparent); }
+  .chips.modes .thumb.slide { transition: transform .3s cubic-bezier(.3, .7, .2, 1), width .3s cubic-bezier(.3, .7, .2, 1); }
+  .chips.modes .thumb[hidden] { display: none; }
+  /* The bed's temperature now, in the title row (was a line of its own over the controls) */
+  .top .state { flex: none; margin: 3px 0 0; font-size: 13px; color: var(--secondary-text-color); white-space: nowrap; }
+  .top .state[hidden] { display: none; }
+  /* Tonight at a glance (owner 2026-12-08, as Best Nest's timeline): a stage per segment, coloured by its temperature
+     (cooler blue to warmer orange), the past dimmed, now marked; a change or a hold striped from now for as long as it
+     lasts. A tap on a stage says what it does. */
+  .tline { margin: 4px 0 6px; }
+  .tline[hidden] { display: none; }
+  .tline .bar { position: relative; height: 12px; margin: 6px 0 8px; }
+  .tline .seg { position: absolute; top: 0; bottom: 0; padding: 0; border: 0; border-radius: 4px; cursor: pointer;
+                background: color-mix(in oklch, var(--state-climate-heat-color, #ff8100) var(--w),
+                                      var(--state-climate-cool-color, #2b9af9)); }
+  .tline .seg::before { content: ""; position: absolute; inset: -10px 0; }  /* a finger-sized target */
+  .tline .seg.past { opacity: .35; }
+  .tline .seg.pick { box-shadow: 0 0 0 2px var(--primary-text-color); }
+  .tline .chg { position: absolute; top: 0; bottom: 0; border-radius: 4px; pointer-events: none;
+                background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .5) 0 2px, transparent 2px 6px); }
+  .tline .chg[hidden] { display: none; }
+  .tline .nowm { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; pointer-events: none;
+                 background: var(--primary-text-color); box-shadow: 0 0 0 2px var(--card-background-color, var(--ha-card-background, #1c1c1c)); }
+  .tline .cap { font-size: 12px; color: var(--secondary-text-color); line-height: 1.4; min-height: 1.4em;
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chips.fan button.on { background: color-mix(in srgb, var(--primary-color) 26%, transparent); color: var(--primary-text-color); }
   .chips button:disabled { opacity: .4; cursor: default; }
-  .note { font-size: 12px; color: var(--secondary-text-color); margin: 10px 0 0; line-height: 1.4; min-height: 2.8em; }
+  .note { font-size: 12px; color: var(--secondary-text-color); margin: 10px 0 0; line-height: 1.4; min-height: 1.4em; }
   .note.quiet { visibility: hidden; }
   .row button.plan.away { visibility: hidden; }
   .row { display: flex; gap: 8px; margin-top: 10px; }
@@ -436,7 +467,7 @@ class SleepClimateCard extends HTMLElement {
   }
 
   connectedCallback() {
-    this._tick = setInterval(() => { this._maybeFetch(); this._drawChart(); }, 60e3);
+    this._tick = setInterval(() => { this._maybeFetch(); this._drawChart(); this._draw(); }, 60e3);   // (the timeline's now moves)
   }
 
   disconnectedCallback() {
@@ -477,6 +508,7 @@ class SleepClimateCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}${sheet}</style>
       <${tag} class="hc">
         <div class="top"><div class="t"><h2><span class="name"></span><span class="aibw"></span></h2><div class="sub status"></div></div>
+          <div class="state" ${c.controls === false ? "hidden" : ""}></div>
           <button class="gear" title="${t("settings")}" aria-label="${t("settings")}" hidden>${icon(MDI_COG, 22)}</button></div>
         <button class="go"></button>
         <div class="chartpart" ${c.chart === false ? "hidden" : ""}>
@@ -487,7 +519,7 @@ class SleepClimateCard extends HTMLElement {
         <details class="steps"><summary>${t("steps")}</summary><table></table></details>
         </div>
         <div class="ctl-wrap" ${c.controls === false ? "hidden" : ""}>
-          <div class="state"></div>
+          <div class="tline" hidden><div class="bar"></div><div class="cap"></div></div>
           <div class="ctl temp"><button class="pm" data-k="temp" data-d="-1" aria-label="${t("cooler")}">${icon(MDI_MINUS, 26)}</button>
             <div class="mid"><div class="big tv"></div><div class="lbl tl"></div></div>
             <button class="pm" data-k="temp" data-d="1" aria-label="${t("warmer")}">${icon(MDI_PLUS, 26)}</button></div>
@@ -511,7 +543,7 @@ class SleepClimateCard extends HTMLElement {
     this.shadowRoot.addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b || b.disabled || b.matches(".gear")) return;
-      window.dispatchEvent(new CustomEvent("haptic", { detail: b.matches(".pm, .chips button") ? "selection" : "light" }));
+      window.dispatchEvent(new CustomEvent("haptic", { detail: b.matches(".pm, .chips button, .seg") ? "selection" : "light" }));
     });
     this._built = true;
     this._fill();
@@ -584,11 +616,9 @@ class SleepClimateCard extends HTMLElement {
     const cur = this._current();
     const plan = cur ? cur.step : null;
     const pT = plan ? Number(plan.temp) : null, pF = plan ? num(plan.fan) : null;
-    const tone = (v, p) => (!on || p === null || v === null ? "" : v < p ? "t-cool" : v > p ? "t-warm" : "");
     return {
       c, a, ok, on, step, temp, fans, fan, presets, preset, cur, plan, pT, pF,
       lo: num(a.min_temp) ?? -Infinity, hi: num(a.max_temp) ?? Infinity,
-      tempTone: tone(temp, pT),   // the fan stays plain: more fan isn't "warmer" (owner 2026-12-06)
       off: (v, p) => p !== null && v !== null && Math.abs(v - p) > 1e-6,
     };
   }
@@ -623,16 +653,18 @@ class SleepClimateCard extends HTMLElement {
     const v = this._v = this._view();
     const names = { heat: t("heating"), cool: t("cooling"), heat_cool: t("heat_cool_state"), auto: t("auto_state"), dry: t("drying"), fan_only: t("fan_only_state"), off: t("off_state") };
     const cur_t = num(v.a.current_temperature);
-    $(".state").textContent = !v.ok ? t("unreachable")
-      : `${v.preset || names[v.c.state] || v.c.state}${v.on && cur_t !== null ? ` · ${t("now", { temp: fmtTemp(cur_t, v.step) })}` : ""}`;
+    // The mode is the highlighted one below: only the bed's temperature now here (or why there is none).
+    $(".state").textContent = !v.ok ? t("unreachable") : !v.on ? names.off
+      : cur_t !== null ? t("now", { temp: fmtTemp(cur_t, v.step) }) : (v.preset || names[v.c.state] || "");
     // Temperature.
     withUnit($(".tv"), v.on ? fmtTemp(v.temp, v.step) : "—");
-    $(".tv").className = `big tv ${v.tempTone}`;
+    $(".tv").className = "big tv";   // plain: blue while heating read as cooling (owner 2026-12-08)
     // Held (owner 2026-12-06): no step times or plan values, the program isn't changing the bed.
     const held = running && !!sw?.attributes?.hold;
-    // "Plan x" only once the bed differs from it (owner 2026-12-06).
-    $(".tl").textContent = v.plan && !held ? t("step_until", { step: phaseName(v.plan), time: this._time(v.plan.end) })
-      + (v.off(v.temp, v.pT) ? `\n${t("plan_temp", { temp: fmtTemp(v.pT, v.step) })}` : "") : t("temperature");
+    // Only how far from the plan, once the bed differs from it (owner 2026-12-06); the stage and its times are on the
+    // timeline (owner 2026-12-08).
+    const dT = v.plan && !held && v.on && v.off(v.temp, v.pT) ? v.temp - v.pT : 0;
+    $(".tl").textContent = dT ? t(dT < 0 ? "below_plan" : "above_plan", { d: fmtTemp(Math.abs(dT), v.step) }) : t("temperature");
     // Fan: − / + over percentage speeds, or the bed's own fan modes as chips.
     $(".fanp").hidden = !v.fans.length;
     withUnit($(".fv"), v.on && v.fan !== null ? `${v.fan}%` : "—");
@@ -663,7 +695,7 @@ class SleepClimateCard extends HTMLElement {
     if (modeBox.dataset.k !== mk) {
       modeBox.dataset.k = mk;
       const label = { heat: t("mode_heat"), cool: t("mode_cool"), heat_cool: t("mode_heat_cool"), auto: t("mode_auto"), dry: t("mode_dry"), fan_only: t("mode_fan_only") };
-      modeBox.innerHTML = modes.map(([t, m]) => `<button data-t="${t}" data-m="${esc(m)}" class="m-${esc(m)}">${esc(t === "m" ? label[m] || m : m)}</button>`).join("");
+      modeBox.innerHTML = '<i class="thumb" hidden></i>' + modes.map(([t, m]) => `<button data-t="${t}" data-m="${esc(m)}" class="m-${esc(m)}">${esc(t === "m" ? label[m] || m : m)}</button>`).join("");
       modeBox.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
         if (b.classList.contains("on")) return;
         this._adjust(b.dataset.t === "m" ? { hvac_mode: b.dataset.m } : { preset_mode: b.dataset.m });
@@ -674,6 +706,7 @@ class SleepClimateCard extends HTMLElement {
       b.classList.toggle("on", active);
       b.disabled = !v.ok;
     });
+    this._placeThumb(modeBox);
     // What happens next.
     const changed = v.on && v.plan && (v.preset || v.off(v.temp, v.pT) || (v.fans.length && v.off(v.fan, v.pF)));
     // Hold (owner 2026-12-06): keep a change for the rest of the night instead of only this step.
@@ -692,9 +725,74 @@ class SleepClimateCard extends HTMLElement {
     $(".note").classList.toggle("quiet", quiet);   // (its space kept)
     $(".note").textContent = quiet ? "" : !running ? t("no_program")
       : !v.cur ? t("starting")
-      : nx ? t("hold_next", { time: this._time(nx.start), step: phaseName(nx), temp: fmtTemp(Number(nx.temp), v.step),
-                             fan: nx.fan !== null && nx.fan !== undefined && v.fans.length ? t("hold_fan", { fan: nx.fan }) : "" })
+      : nx ? t("hold_next", { time: this._time(nx.start) })
       : t("hold_end", { time: this._time(v.cur.step.end) });
+    this._drawLine(v, running, held, changed);
+  }
+
+  // The mode highlight slides under the mode that is on (placed without sliding the first time).
+  _placeThumb(box) {
+    const th = box.querySelector(".thumb"), on = box.querySelector("button.on");
+    box.dataset.on = on ? (on.dataset.t === "p" ? "preset" : on.dataset.m) : "";
+    if (!th) return;
+    if (!on || !box.offsetWidth) { th.hidden = true; th.classList.remove("slide"); return; }
+    const place = () => {
+      const was = !th.hidden && th.classList.contains("slide");
+      th.hidden = false;
+      th.style.width = `${on.offsetWidth}px`;
+      th.style.transform = `translateX(${on.offsetLeft}px)`;
+      if (!was) { void th.offsetWidth; requestAnimationFrame(() => th.classList.add("slide")); }   // (placed, then it slides)
+    };
+    place();
+  }
+
+  // Tonight's stages as a strip (only while a program runs, and where the card has no chart of its own).
+  _drawLine(v, running, held, changed) {
+    const box = this.shadowRoot.querySelector(".tline");
+    const d = this._data;
+    const list = running && d && this._config.chart === false ? steps(d.run.schedule) : [];
+    box.hidden = !list.length;
+    if (!list.length) return;
+    const x0 = list[0].start, x1 = list[list.length - 1].end, span = x1 - x0 || 1, now = Date.now();
+    const pc = (x) => Math.max(0, Math.min(100, ((x - x0) / span) * 100));
+    const temps = list.map((s) => s.temp), lo = Math.min(...temps), hi = Math.max(...temps);
+    const bar = box.querySelector(".bar");
+    const key = list.map((s) => `${s.key}:${s.start}:${s.end}:${s.temp}`).join("|");
+    if (bar.dataset.k !== key) {
+      bar.dataset.k = key;
+      this._pick = null;
+      bar.innerHTML = list.map((s, i) => {
+        const w = hi > lo ? Math.round(((s.temp - lo) / (hi - lo)) * 100) : 50;
+        return `<button class="seg" data-i="${i}" aria-label="${esc(phaseName(s))}"
+          style="left: calc(${pc(s.start)}% + 1px); width: calc(${pc(s.end) - pc(s.start)}% - 2px); --w: ${w}%"></button>`;
+      }).join("") + '<i class="chg" hidden></i><i class="nowm"></i>';
+      bar.querySelectorAll(".seg").forEach((b) => b.addEventListener("click", () => {
+        const i = Number(b.dataset.i);
+        this._pick = this._pick === i ? null : i;
+        clearTimeout(this._pickTimer);
+        if (this._pick !== null) this._pickTimer = setTimeout(() => { this._pick = null; this._draw(); }, 6000);
+        this._draw();
+      }));
+    }
+    const cur = list.findIndex((s) => s.start <= now && now < s.end);
+    bar.querySelectorAll(".seg").forEach((b) => {
+      const i = Number(b.dataset.i);
+      b.classList.toggle("past", list[i].end <= now);
+      b.classList.toggle("pick", i === this._pick);
+    });
+    bar.querySelector(".nowm").style.left = `${pc(now)}%`;
+    const chg = bar.querySelector(".chg");
+    const until = held ? x1 : changed && cur >= 0 ? list[cur].end : null;
+    chg.hidden = until === null || until <= now;
+    if (!chg.hidden) Object.assign(chg.style, { left: `${pc(now)}%`, width: `${pc(until) - pc(now)}%` });
+    const what = (s) => fmtTemp(s.temp, v.step) + (s.fan !== null && s.fan !== undefined && v.fans.length ? ` · ${t("line_fan", { fan: s.fan })}` : "");
+    const pick = this._pick !== null ? list[this._pick] : null;
+    const next = cur >= 0 ? list[cur + 1] : list.find((s) => s.start > now);
+    box.querySelector(".cap").textContent = pick
+      ? t("line_pick", { step: phaseName(pick), from: this._time(pick.start), to: this._time(pick.end), what: what(pick) })
+      : held ? t("line_held", { time: this._time(x1) })
+      : next ? t("line_next", { step: phaseName(next), time: this._time(next.start), what: what(next) })
+      : t("line_end", { time: this._time(x1) });
   }
 
   // ---------- actions ----------
