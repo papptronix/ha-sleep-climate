@@ -356,7 +356,11 @@ const STYLE = `
   /* Nothing in the controls moves when a change brings its extra line (owner 2026-12-08: the sheet grew and shifted
      under the finger and taps hit the wrong button): two lines kept for each label, the note's two lines kept below
      the buttons, Back to plan's place kept during a program. */
-  .ctl .lbl { line-height: 1.4; min-height: 2.8em; }
+  .ctl .lbl { line-height: 1.4; min-height: 2.8em; margin-top: -9px; }
+  /* The number is level with − and + (its line as tall as they are), its label hanging below (owner 2026-12-08) */
+  .ctl { align-items: flex-start; }
+  .ctl .big, .ctl .med { line-height: 52px; height: 52px; }
+  .ctl .u { line-height: 1; }
   .chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
   .chips[hidden] { display: none; }
   .chips button { flex: 1 1 0; min-width: 64px; height: 38px; border-radius: 12px; border: 0; cursor: pointer; font-size: 14px;

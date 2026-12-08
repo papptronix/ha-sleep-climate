@@ -442,3 +442,15 @@ def test_controls_tick(page):
     in_sheet(page, "s.querySelector('.pm:not(:disabled)').click()")
     in_sheet(page, "s.querySelector('.hold').click()")
     assert page.evaluate("window.__h") == ["selection", "light"]
+
+
+def test_numbers_level_with_their_buttons(page):
+    """Owner 2026-12-08: the temperature and fan are centred on − and +, their labels below (not lifting them)."""
+    _open_sheet(page)
+    in_sheet(page, "s.querySelector('.tl').textContent = 'Ease down until 3:09 AM\\nPlan 88°'")
+    rows = in_sheet(page, "[...s.querySelectorAll('.ctl')].map(c => { const r = (e) => e.getBoundingClientRect(); "
+                          "const p = r(c.querySelector('.pm')), v = r(c.querySelector('.big, .med')); "
+                          "const l = r(c.querySelector('.lbl')); "
+                          "return [p.top + p.height / 2, v.top + v.height / 2, l.top >= v.top + v.height / 2]; })")
+    for mid_pm, mid_v, below in rows:
+        assert abs(mid_pm - mid_v) < 1 and below
