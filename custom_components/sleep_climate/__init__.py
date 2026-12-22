@@ -17,7 +17,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_AI_TASK, CONF_CLIMATE, CONF_HVAC_MODE, DOMAIN
-from .coordinator import PlanCoordinator
+from .coordinator import PlanCoordinator, integration_version
 from .devices import ClimateBed, device_for
 from .oura import OuraClient
 from .runner import NightRunner
@@ -74,16 +74,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: SleepClimateConfigEntry)
     implementation = await config_entry_oauth2_flow.async_get_config_entry_implementation(hass, entry)
     session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
     device = device_for(hass, entry.options[CONF_CLIMATE], entry.options.get(CONF_HVAC_MODE))
-    coordinator = PlanCoordinator(hass, entry, OuraClient(session), device)
+    oura = OuraClient(session, agent=f"SleepClimate/{integration_version()}")
+    coordinator = PlanCoordinator(hass, entry, oura, device)
     await coordinator.async_load_history()
-    # Not async_config_entry_first_refresh: with Oura down the bed still runs its normal program. A failed sign-in
-    # still starts re-authentication.
-    await coordinator.async_refresh()
     runner = NightRunner(hass, entry, device, coordinator)
     entry.runtime_data = SleepClimateData(coordinator, runner, device)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    # A run in progress (saved) carries on: after a restart, or a reload when the options change.
+    # A run in progress (saved) carries on first: after a restart, or a reload when the options change. It mustn't
+    # wait for Oura (a night's steps are due whether Oura answers or not).
     await runner.async_restore()
+    try:
+        # Not async_config_entry_first_refresh: with Oura down the bed still runs its normal program. A failed
+        # sign-in still starts re-authentication.
+        await coordinator.async_refresh()
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
+        await runner.async_shutdown()
+        coordinator.async_stop_sick_timer()
+        raise
+    entry.async_on_unload(coordinator.async_stop_sick_timer)
 
     @callback
     def refresh_studies(_now: dt.datetime | None = None) -> None:

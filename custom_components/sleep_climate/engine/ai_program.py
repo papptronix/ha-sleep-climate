@@ -1,33 +1,47 @@
 """AI-designed nights (the "AI program" option): instead of the sleeper's own program adjusted by the nightly rules,
-the AI designs the whole night (the six phases' temperatures, fan speeds and lengths) from their recent Oura nights
-and the study library, and says why.
+the AI designs the night (the six phases' temperatures, fan speeds and lengths) from their recent Oura nights and the
+study library, and says why.
 
-Pure Python (no Home Assistant imports). `prompt` writes the request; `parse` checks the answer and makes it safe:
-the six phases in order, temperatures inside the bed's limits (the sleeper's own limits, else the device's), night fan
-speeds inside the night fan range, each phase's length inside a sane range. An answer that can't be read raises
-ValueError, and the night falls back to the sleeper's own program (runner.py). The wake-up time is not the AI's: the
-night still ends at the morning's wake-up from the Mornings settings.
+The sleeper's own program is the comfort baseline: it is what they chose to sleep in. The AI starts from it, changes
+a phase only for a reason in the data, and stays within 6 °F (3.5 °C) of it in every phase. (Left free, its nights
+drifted 5 to 15 °F from what the sleeper set by hand every evening.) It is told which signals carry over to the next
+night and which don't, and where the sleeper keeps turning a phase back by hand (as a limit on that phase: "ease not
+cooler than 90"; not the nights or what they set). Fever-like nights (engine/sick.py) are left out of what it is
+sent: they say nothing about an ordinary night.
+
+Pure Python (no Home Assistant imports). `prompt` writes the request; `parse` checks the answer: the six phases in
+order; every temperature a finite number near the bed's range (an answer in the wrong unit or far outside it is
+refused, not squeezed into the range); each phase within 6 °F of the sleeper's own and inside the limits; not pushed
+the way the sleeper keeps undoing by hand; night fan speeds inside the night fan range; each phase's length inside a
+sane range, the wake step as long as the sleeper's own (a "best" wake-up is timed for it). When a phase had to be
+kept where the sleeper keeps putting it, the AI's own words may no longer fit the night: its note is dropped, its
+reasons for those phases too, and the title and a line say what runs instead. An answer that can't be
+used raises ValueError, and the night falls back to the sleeper's own program (runner.py). The wake-up time is not
+the AI's: the night still ends at the morning's wake-up from the Mornings settings.
 """
 from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import re
 from typing import Any
 
-from . import program
+from . import planner, program
 from .studies import cite, prompt_lines
 
 NIGHTS = 14          # recent nights shown night by night
 BASELINE = 60        # nights for the usual values
 HYPNOGRAMS = 3       # the newest nights' 5-minute sleep stages
-MINUTES = {          # each phase's allowed length (late fills the rest of the night)
-    "warmup": (0, 30), "ease": (0, 120), "early": (60, 300), "prewake": (0, 90), "wake": (0, 30),
+MINUTES = {          # each phase's allowed length (late fills the rest of the night; wake keeps the sleeper's own)
+    "warmup": (0, 30), "ease": (0, 120), "early": (60, 300), "prewake": (0, 90),
 }
+# A temperature this far outside the limits isn't a design to trim: it is an answer in the wrong unit, or nonsense.
+FAR_OUTSIDE = {"°F": 15, "°C": 8}
 STUDY_TOPICS = ("early", "late", "warm_skin", "air", "timing", "wake", "room", "strain", "general")
 
 PROMPT = """You design {name}'s night for a bed climate device ({device}), from their recent Oura ring nights and \
-sleep research. You set the whole night: no fixed program to follow. The night has six phases, in this order:
+sleep research. The night has six phases, in this order:
 - warmup: a short burst when they get into bed
 - ease: easing down while they fall asleep
 - early: the deep-sleep hours (most deep sleep comes in the first sleep cycles)
@@ -35,9 +49,12 @@ sleep research. You set the whole night: no fixed program to follow. The night h
 - prewake: getting ready to wake
 - wake: a short burst at the wake-up time, then the bed turns off
 
+The program {name} set themselves is what they find comfortable. Start from it: {normal}
+Change a phase only for a reason their nights show, and keep every phase within {band}{unit} of theirs. A night \
+that needs no change is their program as it is.
+
 Limits (stay inside them): temperature {tmin}-{tmax}{unit}{fanlimits}; minutes: warmup 0-30, ease 0-120, early \
-60-300, prewake 0-90, wake 0-30.{room}
-For comparison only, the program they set themselves: {normal}
+60-300, prewake 0-90; the wake step keeps their {wake_min} minutes.{keep}
 
 Their nights (newest last; times are local; minutes; HR in bpm; HRV in ms; temp = Oura's body temperature deviation \
 from their normal, in °C):
@@ -45,6 +62,10 @@ from their normal, in °C):
 Usual over the last {base_n} nights: {usual}
 The newest nights' sleep stages, one character per 5 minutes from getting into bed (1 deep, 2 light, 3 REM, 4 awake):
 {hypnograms}
+
+What carries over to the next night, in ring data like theirs: waking after the first 3 hours of sleep, little deep \
+sleep over several nights in a row, a body temperature 0.4 °C or more over normal last night. What does not: one \
+slow night to fall asleep, one early waking, one short night. Don't design tonight around a single odd night.
 
 Studies you may cite by number:
 {studies}
@@ -102,25 +123,45 @@ def _step_text(s: dict[str, Any], unit: str) -> str:
     return f"{s['key']} {s['temp']}{unit}{fan}{mins}"
 
 
+def _keep_text(profile: dict[str, Any], unit: str) -> str:
+    """Where the sleeper keeps turning a phase back by hand (profile["comfort"], learn.comfort's result), as limits
+    for the prompt ("" when there are none). Only the limit is sent: not the nights, nor what was planned or set."""
+    own = {s["key"]: s["temp"] for s in profile["normal"]}
+    parts = []
+    for key in program.PHASES:
+        held = (profile.get("comfort") or {}).get(key) or {}
+        if "min" in held:
+            parts.append(f"{key} not cooler than {min(held['min'], own[key]):g}{unit}")
+        if "max" in held:
+            parts.append(f"{key} not warmer than {max(held['max'], own[key]):g}{unit}")
+    return f" They keep turning these back by hand, so: {'; '.join(parts)}." if parts else ""
+
+
 def prompt(name: str, nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], profile: dict[str, Any],
-           studies: list[dict[str, Any]], language: str, device: str = "heated and cooled air") -> str:
-    """The request to the AI. nights: planner.nights_by_day's result (oldest first)."""
+           studies: list[dict[str, Any]], language: str, device: str = "heated and cooled air",
+           ill: frozenset[str] | set[str] = frozenset()) -> str:
+    """The request to the AI. nights: planner.nights_by_day's result (oldest first, only nights that are over);
+    ill: the days of fever-like nights (engine/sick.py), which are left out of everything sent.
+
+    The bedroom's temperature isn't in it: a design is made in the morning, and the room at bedtime is what counts
+    (planner.apply_room moves the night for it when the program starts)."""
     unit = profile.get("unit", "°F")
     has_fan = profile.get("fan_min") is not None
-    recent = nights[-NIGHTS:]
-    base = nights[-BASELINE:]
+    well = [n for n in nights if n["day"] not in ill]
+    recent = well[-NIGHTS:]
+    base = well[-BASELINE:]
     usual = ", ".join(f"{k} {_r(_median([n[k] for n in base]))}" for k in
                       ("latency", "total", "deep", "rem", "awake", "late_awake", "hrv", "lowest_hr")) if base else "-"
-    hyp = "\n".join(f"{n['day']} from {_clock(n['start'])}: {n['phases']}" for n in nights[-HYPNOGRAMS:] if n.get("phases"))
-    room = profile.get("room_temp")
+    hyp = "\n".join(f"{n['day']} from {_clock(n['start'])}: {n['phases']}" for n in well[-HYPNOGRAMS:] if n.get("phases"))
     tmin, tmax = limits(profile)
     return PROMPT.format(
         name=name, device=device, unit=unit, language=language,
-        tmin=f"{tmin:g}", tmax=f"{tmax:g}",
+        tmin=f"{tmin:g}", tmax=f"{tmax:g}", band=f"{program.delta_f_to_unit(planner.MAX_SHIFT_F, unit):g}",
         fanlimits=(f"; fan {profile['fan_min']}-{profile['fan_max']}% during the night (warmup and wake may go up "
                    "to 100%)") if has_fan else "; this bed has no fan",
         fanv="<whole number>" if has_fan else "null",
-        room=f"\nThe bedroom is {room}{unit} now." if room is not None else "",
+        keep=_keep_text(profile, unit),
+        wake_min=int(profile["normal"][-1].get("minutes") or 0),
         normal="; ".join(_step_text(s, unit) for s in profile["normal"]),
         nights="\n".join(_night_line(n, readiness) for n in recent) or "none yet",
         base_n=len(base), usual=usual, hypnograms=hyp or "none",
@@ -140,20 +181,21 @@ def _json(text: str) -> dict[str, Any]:
 
 
 def _num(x: Any) -> float | None:
+    """A finite number from the answer (also "35%" or "98°F"), else None."""
     if isinstance(x, bool):
         return None
-    if isinstance(x, (int, float)):
-        return float(x)
     if isinstance(x, str):
         try:
-            return float(x.strip().rstrip("%°FC "))
+            x = float(x.strip().rstrip("%°FC "))
         except ValueError:
             return None
+    if isinstance(x, (int, float)) and math.isfinite(x):
+        return float(x)
     return None
 
 
 def parse(text: str, profile: dict[str, Any], studies: list[dict[str, Any]]) -> dict[str, Any]:
-    """The AI's answer, checked and made safe: {"steps", "changes", "summary", "note", "note_refs"}.
+    """The AI's answer, checked: {"steps", "changes", "summary", "note", "note_refs"}.
     Raises ValueError when it can't be used."""
     data = _json(text)
     raw = data.get("steps")
@@ -161,9 +203,11 @@ def parse(text: str, profile: dict[str, Any], studies: list[dict[str, Any]]) -> 
         raise ValueError("no steps")
     unit = profile.get("unit", "°F")
     tmin, tmax = limits(profile)
+    far = FAR_OUTSIDE.get(unit, 15)
     has_fan = profile.get("fan_min") is not None
     normal = {s["key"]: s for s in profile["normal"]}
     steps = []
+    held: list[tuple[str, str]] = []
     for key in program.PHASES:
         s = raw.get(key)
         if not isinstance(s, dict):
@@ -171,8 +215,16 @@ def parse(text: str, profile: dict[str, Any], studies: list[dict[str, Any]]) -> 
         temp = _num(s.get("temp"))
         if temp is None:
             raise ValueError(f"{key}: no temperature")
-        temp = min(max(temp, tmin), tmax)
-        temp = round(temp * 2) / 2 if unit == "°C" else round(temp)
+        if not tmin - far <= temp <= tmax + far:
+            raise ValueError(f"{key}: {temp:g}{unit} is far outside {tmin:g}-{tmax:g}{unit} (the wrong unit?)")
+        # Near the sleeper's own setting and inside the limits (which never move their own setting), and not the way
+        # they keep undoing by hand.
+        own = {"key": key, "label": program.LABELS[key], "normal_temp": normal[key]["temp"]}
+        lo, hi = planner.bounds(own, profile)
+        own["temp"] = min(max(temp, lo), hi)
+        if text := planner.comfort_hold(own, profile):
+            held.append((key, text))
+        temp = round(own["temp"] * 2) / 2 if unit == "°C" else round(own["temp"])
         fan = None
         if has_fan:
             f = _num(s.get("fan"))
@@ -182,7 +234,10 @@ def parse(text: str, profile: dict[str, Any], studies: list[dict[str, Any]]) -> 
             hi = 100 if key in ("warmup", "wake") else profile["fan_max"]
             fan = int(min(max(round(f if f is not None else lo), lo), hi))
         minutes = None
-        if key != "late":
+        if key == "wake":
+            # The sleeper's own length: a "best" wake-up is timed so this burst starts at the best moment.
+            minutes = int(normal[key].get("minutes") or 0)
+        elif key != "late":
             m = _num(s.get("minutes"))
             if m is None:
                 raise ValueError(f"{key}: no length")
@@ -206,8 +261,19 @@ def parse(text: str, profile: dict[str, Any], studies: list[dict[str, Any]]) -> 
         if len(changes) == 4:
             break
     note, refs = cite(str(data.get("note") or "").strip()[:600], studies)
-    return {"steps": steps, "changes": changes, "summary": str(data.get("summary") or "AI-designed night")[:60],
-            "note": note or None, "note_refs": refs if note else []}
+    summary = str(data.get("summary") or "AI-designed night")[:60]
+    if held:
+        # A phase was kept where the sleeper keeps putting it by hand, so the AI's own words may describe a night
+        # that isn't this one. What runs is said instead: its reasons for the other phases, what was kept, a title
+        # from the steps themselves, and no note.
+        kept = {key for key, _ in held}
+        changes = [c for c in changes if not c["steps"] or set(c["steps"]) - kept]
+        changes.extend(planner.held_change(key, text) for key, text in held)
+        parts = [f"{s['label'].lower()} {s['temp'] - s['normal_temp']:+g}°" for s in steps if s["temp"] != s["normal_temp"]]
+        summary = (", ".join(parts) or "your program as it is")[:60]
+        note, refs = "", []
+    return {"steps": steps, "changes": changes, "summary": summary, "note": note or None,
+            "note_refs": refs if note else []}
 
 
 def study_asks() -> list[dict[str, Any]]:

@@ -125,6 +125,17 @@ def fit(minutes: list[int | None], available: int) -> list[int]:
     return v
 
 
+def add(t: dt.datetime, minutes: float) -> dt.datetime:
+    """`minutes` of real time after `t`. (A plain `+` on a local time counts on the clock face, so a night across a
+    daylight-saving change would come out an hour short or long.)"""
+    return (t.astimezone(dt.UTC) + dt.timedelta(minutes=minutes)).astimezone(t.tzinfo)
+
+
+def minutes_between(a: dt.datetime, b: dt.datetime) -> float:
+    """The real time from `a` to `b`, in minutes (see `add`)."""
+    return (b.astimezone(dt.UTC) - a.astimezone(dt.UTC)).total_seconds() / 60
+
+
 def _at(day: dt.datetime, hhmm: str) -> dt.datetime:
     h, m = (int(x) for x in hhmm.split(":"))
     return day.replace(hour=h, minute=m, second=0, microsecond=0)
@@ -137,12 +148,13 @@ def morning_end(mornings: dict[str, Any] | None, now: dt.datetime, default_minut
     The first morning (today, tomorrow, the day after) whose end is `ahead_min`+ minutes away (5: a run needs a little
     time; 0: any wake-up still ahead), by that day's own rule:
       {"wake": "HH:MM"}                      a clock time
-      {"minutes": n}                          n minutes from the start
+      {"minutes": n}                          n minutes from the start, if that falls on this day (a Sunday-night
+                                              start ends on Monday: Monday's rule decides, not Sunday's)
       {"wake":, "sleep_min":, "latency":,
        "earliest":, "latest":}                sleep_min after you'd fall asleep, kept in [earliest, latest]
     No plan (mornings None): `default_wake` if given, else `default_minutes` from the start.
     `now` must be timezone-aware local time."""
-    soon = now + dt.timedelta(minutes=ahead_min)
+    soon = add(now, ahead_min)
     end, kind = None, ""
     for d in (0, 1, 2):
         day = now + dt.timedelta(days=d)
@@ -152,11 +164,13 @@ def morning_end(mornings: dict[str, Any] | None, now: dt.datetime, default_minut
         if not mo:
             mo = {"minutes": default_minutes}
         if mo.get("minutes") is not None:
-            t = now + dt.timedelta(minutes=int(mo["minutes"]))
+            t = add(now, int(mo["minutes"]))
+            if t.date() != day.date():
+                continue  # it ends on another day: that day's rule decides
         else:
             t = _at(day, mo["wake"])
         if mo.get("sleep_min") is not None:
-            want = now + dt.timedelta(minutes=int(mo.get("latency") or 15) + int(mo["sleep_min"]))
+            want = add(now, int(mo.get("latency") or 15) + int(mo["sleep_min"]))
             lo, hi = _at(day, mo["earliest"]), _at(day, mo["latest"])
             t = min(max(want, lo), hi)
             t = t - dt.timedelta(minutes=t.minute % 5, seconds=t.second, microseconds=t.microsecond)
@@ -177,11 +191,11 @@ def resolve_end(mornings: dict[str, Any] | None, now: dt.datetime, default_minut
     end, kind = morning_end(mornings, now, default_minutes, default_wake)
     # Any wake-up still ahead, even in the next 5 minutes (which the run itself skips to the next morning).
     near, _ = morning_end(mornings, now, default_minutes, default_wake, ahead_min=0)
-    lie_in = near is not None and near < now + dt.timedelta(minutes=SHORT_NIGHT_MIN)
-    if end is not None and not lie_in and end <= now + dt.timedelta(minutes=DAYTIME_START_MIN):
+    lie_in = near is not None and near < add(now, SHORT_NIGHT_MIN)
+    if end is not None and not lie_in and end <= add(now, DAYTIME_START_MIN):
         return end, kind
     day_min = ((mornings or {}).get("day") or {}).get("minutes") or default_minutes
-    return now + dt.timedelta(minutes=int(day_min)), ("lie_in" if lie_in else "day")
+    return add(now, int(day_min)), ("lie_in" if lie_in else "day")
 
 
 def fallback_mornings(rules: dict[str, Any] | None, length: int) -> dict[str, Any]:
@@ -206,11 +220,11 @@ def fallback_mornings(rules: dict[str, Any] | None, length: int) -> dict[str, An
 
 def schedule(steps: list[dict[str, Any]], now: dt.datetime, end: dt.datetime) -> list[dict[str, Any]]:
     """Tonight's timed steps: each phase with its start and end. Phases that got no time are left out."""
-    avail = round((end - now).total_seconds() / 60)
+    avail = round(minutes_between(now, end))
     mins = fit([s.get("minutes") for s in steps], avail)
     out, t = [], now
     for s, m in zip(steps, mins, strict=True):
-        e = t + dt.timedelta(minutes=m)
+        e = add(t, m)
         if m > 0:
             out.append(dict(s, minutes=m, start=t.isoformat(), end=e.isoformat()))
         t = e

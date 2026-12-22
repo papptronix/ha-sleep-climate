@@ -602,3 +602,174 @@ def test_runs_for_notes(page):
     setup(page, card=True)  # a program running
     page.clock.run_for(600)
     assert page.evaluate(f"{c}.querySelector('.lenw').hidden")
+
+
+# ---------- the sick plan ----------
+SICK = "switch.sleep_climate_alex_sick_plan"
+WHY = ("Your ring showed a fever-like night (skin temperature +1.2 °C over your usual): the deep-sleep hours and the "
+       "late night run 3° cooler with more air; there is no burst at wake-up, so the bed won't wake you if you sleep "
+       "on. It ends by itself after a normal night; the Sick plan switch turns it off sooner.")
+
+
+def sick_data(source="ring", **run_extra) -> dict:
+    """A sick night as the integration sends it: the deep-sleep hours and the late night cooler, no wake-up burst."""
+    start, end = dt.datetime(2026, 11, 27, 22, 30, tzinfo=TZ), dt.datetime(2026, 11, 28, 6, 45, tzinfo=TZ)
+    tonight = [dict(s, normal_temp=s["temp"], normal_fan=s["fan"]) for s in program.preset("warm_air", "°F")]
+    for i in (2, 3):
+        tonight[i].update(temp=tonight[i]["temp"] - 3, fan=tonight[i]["fan"] + 15)
+    tonight[5].update(temp=tonight[4]["temp"], fan=tonight[4]["fan"])
+    run_extra.setdefault("summary", "Sick plan · deep-sleep hours -3°, late night -3°")
+    data = card_data(sick={"source": source}, schedule=program.schedule(tonight, start, end),
+                     changes=[{"key": "sick", "temp": -3, "fan": 15, "why": WHY, "refs": [],
+                               "short": "Sick plan: night −3°, more air, no wake-up burst"}], **run_extra)
+    data["entities"]["sick_plan"] = SICK
+    return data
+
+
+def sick_switch(on, **attrs) -> dict:
+    return {"state": "on" if on else "off", "last_changed": NOW.isoformat(), "last_updated": f"{on}{sorted(attrs.items())}",
+            "attributes": {"source": None, "signs": None, "since": None, "until": None, "ring_fever_like": False, **attrs}}
+
+
+def _hold_tile(page):
+    page.clock.run_for(600)
+    page.evaluate(f"{SHEET} && {SHEET}.remove()")  # (a start pop-up, not the sheet)
+    page.mouse.move(100, 40)
+    page.mouse.down()
+    page.clock.run_for(600)
+    page.mouse.up()
+    page.clock.run_for(800)
+
+
+def _states_now(page, st):
+    """Home Assistant's states change (the sheet and the card follow the page's hass)."""
+    page.evaluate("(s) => { const el = document.querySelector('home-assistant');"
+                  " el.hass = Object.assign({}, el.hass, { states: s }); if (window.__card) __card.hass = el.hass; }", st)
+    page.clock.run_for(400)
+
+
+def test_sick_night_in_the_popup(page):
+    """A sick night says so: its pill, what it does tonight, why it is on, and no "wakes you at" (there is no burst)."""
+    just_now = (NOW - dt.timedelta(seconds=2)).isoformat()
+    st = states()
+    st[SICK] = sick_switch(True, source="ring", ring_fever_like=True)
+    setup(page, card=True, data=sick_data(started=just_now), states=st)
+    page.clock.run_for(1500)
+    pop = f"{SHEET}.shadowRoot"
+    assert page.evaluate(f"{pop}.querySelector('h2 .tt').textContent") == "3° cooler tonight"
+    assert page.evaluate(f"{pop}.querySelector('h2 .mode').textContent") == "Sick plan"
+    assert page.evaluate(f"{pop}.querySelector('h2 .mode').title") == "On because your ring showed a fever-like night"
+    assert not page.evaluate(f"!!{pop}.querySelector('h2 .aib')")
+    assert page.evaluate(f"{pop}.querySelector('.sub').textContent") == "Off at 6:45 AM"
+    assert page.evaluate(f"{pop}.querySelector('.words').innerText") == WHY
+    assert page.evaluate(f"{pop}.querySelectorAll('svg rect.sh-cool').length") == 3  # both night stages and the wake step
+    page.evaluate(f"{SHEET}.remove()")
+    # The card says the same.
+    assert page.evaluate("__card.shadowRoot.querySelector('.aibw .mode').textContent") == "Sick plan"
+    assert page.evaluate("__card.shadowRoot.querySelector('.words').innerText") == WHY
+
+
+def test_sick_night_turned_on_by_hand_and_nothing_to_cool(page):
+    just_now = (NOW - dt.timedelta(seconds=2)).isoformat()
+    data = sick_data(source="manual", started=just_now, summary="Sick plan")
+    data["run"]["changes"][0].update(temp=0, why="You turned the sick plan on: your program runs as it is.")
+    data["run"]["changes"].append({"key": "lie_in", "short": "Lie-in: the bed stays on until 9:00 AM", "refs": []})
+    setup(page, data=data)
+    page.clock.run_for(1500)
+    pop = f"{SHEET}.shadowRoot"
+    assert page.evaluate(f"{pop}.querySelector('h2 .tt').textContent") == "Sick night"
+    assert page.evaluate(f"{pop}.querySelector('h2 .mode').title") == "Turned on by you"
+    words = page.evaluate(f"{pop}.querySelector('.words').innerText")
+    assert words.startswith("You turned the sick plan on") and "Lie-in: the bed stays on until 9:00 AM" in words
+    page.evaluate(f"{SHEET}.remove()")
+
+
+def test_sick_switch_in_the_sheet(page):
+    """One quiet row under the controls: what the switch says now, and a tap switches it (shown at once)."""
+    st = states(on=True)
+    st[SICK] = sick_switch(False)
+    data = card_data()
+    data["entities"]["sick_plan"] = SICK
+    setup(page, data=data, states=st)
+    _hold_tile(page)
+    assert page.evaluate(f"!!{SHEET}")
+    row = "s.querySelector('.sickrow')"
+    assert not in_sheet(page, f"{row}.hidden")
+    assert in_sheet(page, f"{row}.querySelector('.skn').textContent") == "Sick plan"
+    assert in_sheet(page, f"{row}.querySelector('.sks').textContent") == "For a night when you're ill"
+    assert in_sheet(page, f"{row}.querySelector('.sksw').getAttribute('aria-checked')") == "false"
+    assert in_sheet(page, f"s.querySelector('.note').compareDocumentPosition({row})") & 4  # under everything else
+    pos = ("[...s.querySelectorAll('.pm, .row button, .sksw')]"
+           ".map(b => [b.getBoundingClientRect().top, b.getBoundingClientRect().left])")
+    before = in_sheet(page, pos)
+    in_sheet(page, f"{row}.querySelector('.sksw').click()")
+    assert page.evaluate("window.__calls.filter(c => c[0] !== 'ws').slice(-1)[0].slice(0, 3)") == [
+        "switch", "turn_on", {"entity_id": SICK}]
+    assert in_sheet(page, f"{row}.querySelector('.sksw').getAttribute('aria-checked')") == "true"  # at once
+    assert in_sheet(page, f"{row}.querySelector('.sks').textContent") == "On for tonight"
+    # Home Assistant follows: on by hand, then (another day) on from the ring, then switched off while the ring says ill.
+    st[SICK] = sick_switch(True, source="manual", until="2026-11-28T12:00:00-08:00")
+    _states_now(page, st)
+    assert in_sheet(page, f"{row}.querySelector('.sks').textContent") == "On for tonight"
+    st[SICK] = sick_switch(True, source="ring", ring_fever_like=True)
+    _states_now(page, st)
+    assert in_sheet(page, f"{row}.querySelector('.sks').textContent") == "On · your ring showed a fever-like night"
+    in_sheet(page, f"{row}.querySelector('.sksw').click()")
+    assert page.evaluate("window.__calls.filter(c => c[0] !== 'ws').slice(-1)[0].slice(0, 3)") == [
+        "switch", "turn_off", {"entity_id": SICK}]
+    st[SICK] = sick_switch(False, ring_fever_like=True)
+    _states_now(page, st)
+    assert in_sheet(page, f"{row}.querySelector('.sksw').getAttribute('aria-checked')") == "false"
+    assert in_sheet(page, f"{row}.querySelector('.sks').textContent") == "Off · your ring showed a fever-like night"
+    assert in_sheet(page, pos) == before  # nothing moved under the finger, whatever the row says
+    # Tonight is fetched again when the switch changes (the plan is another one).
+    asked = "window.__calls.filter(c => c[0] === 'ws').length"
+    n = page.evaluate(asked)
+    st[SICK] = sick_switch(True, source="manual")
+    _states_now(page, st)
+    assert page.evaluate(asked) == n + 1
+
+
+def test_sick_switch_tap_that_does_not_arrive_goes_back(page):
+    st = states(on=True)
+    st[SICK] = sick_switch(False)
+    data = card_data()
+    data["entities"]["sick_plan"] = SICK
+    setup(page, data=data, states=st)
+    _hold_tile(page)
+    in_sheet(page, "s.querySelector('.sksw').click()")
+    assert in_sheet(page, "s.querySelector('.sksw').getAttribute('aria-checked')") == "true"
+    page.clock.run_for(4500)  # Home Assistant never said "on"
+    assert in_sheet(page, "s.querySelector('.sksw').getAttribute('aria-checked')") == "false"
+
+
+def test_no_sick_row_without_the_switch(page):
+    """An older integration, or the switch disabled in Home Assistant: no row."""
+    _open_sheet(page)
+    assert in_sheet(page, "s.querySelector('.sickrow').hidden")
+
+
+def test_sick_switch_is_not_the_night_program(page):
+    """The sleeper's second switch never counts as their Night program: no pop-up of its own, no sheet on its tile,
+    and a card that was given it still starts and ends the program."""
+    st = states(on=False)
+    st[SICK] = sick_switch(True, source="manual")
+    data = sick_data(started_by=None)
+    data["running"] = False
+    setup(page, card={"entity": SICK}, data=data, states=st)
+    page.clock.run_for(2500)
+    assert not page.evaluate(f"!!{SHEET}")  # the sick switch is on: that is not a program start
+    asked = page.evaluate("window.__calls.filter(c => c[0] === 'ws').map(c => c[1].entity_id)")
+    assert asked and set(asked) == {SICK}  # only the card asked (with the entity it was given)
+    page.evaluate("(id) => { document.getElementById('tile')._config = { entity: id }; }", SICK)
+    page.mouse.move(100, 40)
+    page.mouse.down()
+    page.clock.run_for(600)
+    page.mouse.up()
+    page.clock.run_for(800)
+    assert not page.evaluate(f"!!{SHEET}")  # its tile's hold is Home Assistant's own
+    page.evaluate("__card.shadowRoot.querySelector('.go').click()")
+    assert page.evaluate("window.__calls.filter(c => c[0] !== 'ws').slice(-1)[0].slice(0, 3)") == [
+        "switch", "turn_on", {"entity_id": SW}]
+    stub = "customElements.get('sleep-climate-card').getStubConfig(document.querySelector('home-assistant').hass)"
+    assert page.evaluate(f"{stub}.entity") == SW

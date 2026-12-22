@@ -21,6 +21,7 @@
 - ⚡ **Set up in minutes.** Install, sign in to Oura, pick your bed: a research-based program is ready to go.
 - 🌙 **One tap at bedtime.** Your whole night runs itself: warm-up, ease-down, deep sleep, late night, wake-up.
 - 💍 **Tuned by your ring.** Last night's Oura data adjusts tonight: warmer after restless nights, cooler when deep sleep runs short.
+- 🤒 **Eases off when you're ill.** After a fever-like night on your ring, a sick plan runs the night cooler, with no wake-up burst.
 - ⏰ **Wakes you at the right moment.** It ends at your alarm, or at the time your Oura history says you wake easiest.
 - 📚 **Backed by science.** Every change cites a peer-reviewed study, from a library kept fresh from PubMed.
 - ✨ **Or let AI design it.** Switch to the AI biorhythm: a fully custom night from your Oura data, with its reasons.
@@ -93,8 +94,9 @@ icon_hold_action:
    Without a program, **Runs for** (30 min · 1 h · 2 h · Until your wake-up) says how long the bed runs: picked while
    it runs, from now; picked while it's off, for the next start from the controls. The last pick is remembered, the
    sheet shows when the bed turns off, and Sleep Climate switches it off then (a BedJet's own timer is set to match).
-   Until a length is picked, the bed's own timer decides (a BedJet's 30 min shows as picked). The sheet opens while your finger is still down, so a long
-   press never comes out as a tap.
+   Until a length is picked, the bed's own timer decides (a BedJet's 30 min shows as picked). At the bottom, **Sick
+   plan** shows whether the [sick plan](#sick-plan) is on and switches it. The sheet opens while your finger is still
+   down, so a long press never comes out as a tap.
 3. **Tap it again** to end the program early (the bed switches off). A second tap within 3 seconds of starting is
    ignored, so a double tap can't start and end it.
 
@@ -117,18 +119,57 @@ same settings.
 
 ### AI biorhythm (optional)
 
-Under **Settings → Night program**, choose **AI biorhythm** (it needs an AI task) and the AI designs the whole night
-instead of your biorhythm and the nightly rules: each step's temperature, fan speed and length, from your last 14 Oura nights
-(bedtimes, deep sleep, REM, time awake, heart rate, HRV, body temperature, and the newest three nights' sleep stages)
-and a study for each part of the night from the library below. It designs the night once your newest Oura night is in
-(and again when you change your program or limits), so a start doesn't wait for it. Everything it sets stays inside
-your limits; the night still ends at your Mornings wake-up. The pop-up and the card mark its nights with an **AI**
-badge, chart them against your normal program, and show its note and each of its reasons with the studies they rest
-on. If there's no design for your newest night yet, or it fails, your own biorhythm runs and the card says why.
+Under **Settings → Night program**, choose **AI biorhythm** (it needs an AI task) and the AI designs the night
+instead of the nightly rules: each step's temperature, fan speed and length, from your last 14 Oura nights (bedtimes,
+deep sleep, REM, time awake, heart rate, HRV, body temperature, and the newest three nights' sleep stages) and a
+study for each part of the night from the library below. Your own program is its starting point: it changes a phase
+only for a reason in your nights, stays within 6 °F (3.5 °C) of what you set and inside your limits, and doesn't push
+a phase the way you keep turning back by hand. It designs the night once your newest Oura night is complete (and
+again when you change your program or limits), so a start doesn't wait for it; the bedroom's temperature is read when
+the program starts. The night still ends at your Mornings wake-up. The pop-up and the card mark its nights with an
+**AI** badge, chart them against your normal program, and show its note and each of its reasons with the studies they
+rest on. If there's no design for your newest night yet, or it fails, your own biorhythm runs and the card says why.
+While the [sick plan](#sick-plan) is on, that runs instead.
 
 This sends your recent Oura numbers to your AI provider, so it is off by default and up to you: choosing it shows a
 warning first, naming the provider (for example Claude, from your AI task's integration) and exactly what is sent, and
-it only turns on after a yes. Oura's API agreement also restricts giving Oura data to AI models.
+it only turns on after a yes. Nights that looked like a fever are left out of what is sent. Oura's API agreement also
+restricts giving Oura data to AI models.
+
+### Sick plan
+
+After a night that looked like a fever on your ring, the bed runs a **sick night** by itself: your own program,
+changed in up to three places.
+
+| | On a sick night | Why |
+|---|---|---|
+| Deep-sleep hours and late night | 3 °F (1.5 °C) cooler, with 15% more air where the bed has a fan | Fever-like nights ran hot and broken from start to finish |
+| Wake-up | no burst: the bed stays as it was before waking, then turns off | On those nights the sleepers woke 30–65 minutes later than usual: a burst would wake you |
+| Warm-up | a short burst that your program then eases off from lasts 20 minutes | Chills come first |
+
+Falling asleep and the phase before waking stay as you set them, and the night ends at your usual time. While it is
+on it replaces the nightly changes and the AI's night; no AI note is written, and nothing is learned from what you
+change by hand.
+
+**On and off.** It follows your newest night: on after a fever-like one, off again after a normal one. A night counts
+as fever-like when your skin temperature ran 1.0 °C or more over your baseline, or 0.5 °C or more together with faster
+breathing or a raised lowest heart rate, each against your own last 60 nights. A night's verdict holds until your next
+night has been read (about three hours after you got up), so a morning back in bed is still a sick night. Without a
+newer night it runs out 32 hours after the night ended: a ring that wasn't worn or hasn't synced doesn't keep the sick
+plan on for a second evening.
+
+**The switch.** `switch.…_sick_plan`, also at the bottom of the bed's controls, shows whether it is on tonight and
+why. The ring can't see an illness coming, so on the first evening turn it on yourself: it stays on for that night,
+and after that your ring decides. Turn it off while your ring says ill and it stays off for that illness. Switched
+while a program runs, the program changes over from the phase running now. If you'd rather it never turned on by
+itself: **Settings → Limits → Sick plan by itself after a fever-like night**.
+
+**How it was checked.** On about 2,400 ring nights of two sleepers, 45 were fever-like (1–3% of nights). They had
+27–45 minutes more waking, spread over the whole night, 16–27 minutes less deep sleep, and a heart rate that stayed
+high all night. The night after a fever-like one was fever-like again in a quarter to over half of the cases; once a
+night was clear, the next one never was (16 cases). The night before the first one looked like any other, which is
+why the first evening needs the switch. The sick night is a comfort plan drawn from those nights and the usual course
+of a fever. No trial has tested it, and it is not medical advice.
 
 ### The card (optional)
 
@@ -157,9 +198,9 @@ saves it and brings you back to the list; close the window when you're done.
   by phase), or the AI biorhythm (a fully custom night from your Oura data; offered once an AI task is set up, and it
   asks before sending anything). The first two are fine-tuned each night from Oura.
 - **Mornings:** how weekdays and weekends end (below).
-- **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, and
-  a bedroom temperature sensor (left empty, the bed's own room sensor if it has one, like a BedJet's ambient
-  temperature).
+- **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, a
+  bedroom temperature sensor (left empty, the bed's own room sensor if it has one, like a BedJet's ambient
+  temperature), and whether the sick plan turns on by itself.
 - **Pop-up and AI:** the pop-up on or off, who sees it (the person who started it; for automations and voice
   assistants, everyone or the people you pick), and the AI task (optional) for the AI note and the AI biorhythm.
 
@@ -168,15 +209,24 @@ Changes apply from the next start; a program that is running carries on.
 ### It learns from you
 
 When you change the bed during a program (from its remote, its app or the controls), Sleep Climate notes what it was
-set to at the end of each phase. If you set a phase warmer or cooler than planned on 3 of its last 5 nights, it
-suggests making that your normal, under **Settings → Repairs**: *"Alex: make the late night 84°F normally?"* Submit and
-your normal program changes; ignore it and nothing does. Tonight's plan keeps adjusting from your Oura data on top.
+set to at the end of each phase. Two things come of it:
+
+- **It stops pushing.** Turn a phase back up (or down) from the plan on two nights, and tonight's changes and the AI's
+  design leave that phase where you have it; tonight's lines say so (*"Late night not cooler than 80°: you turned it
+  up on recent nights"*). That holds for three weeks after the last time you did it. Then it is tried once more, and
+  one more correction holds it for another three.
+- **It offers a new normal.** Set a phase warmer or cooler than both the plan and your own program on 3 of its last 5
+  nights, and it suggests making what you keep choosing your normal, under **Settings → Repairs**: *"Alex: make the
+  late night 84°F normally?"* Submit and your normal program changes; ignore it and nothing does.
+
+Nothing is noted on a held night or a sick night. Tonight's plan keeps adjusting from your Oura data on top.
 
 **Entities** (per sleeper):
 
 | Entity | |
 |---|---|
-| `switch.…_night_program` | On while tonight's program runs. Off ends it and switches the bed off. Attributes `run_length` (the last Runs for pick: minutes or `wake`) and `turns_off_at` (when a run without a program ends). |
+| `switch.…_night_program` | On while tonight's program runs. Off ends it and switches the bed off. Attributes `run_length` (the last Runs for pick: minutes or `wake`) and `turns_off_at` (when a run without a program ends); during a program also `sick` (it is a sick night). |
+| `switch.…_sick_plan` | On while the [sick plan](#sick-plan) applies tonight; switch it yourself for tonight. Attributes `source` (`ring` or `manual`), `signs` (what the ring showed, over your usual), `since` (the first fever-like night), `until` (switched on by hand: when the ring decides again) and `ring_fever_like` (the ring's verdict, whatever the switch says). |
 | `sensor.…_tonight_s_plan` | Tonight's plan in a few words. Its attributes hold the steps, the changes with reasons and references, and the data behind them. |
 | `sensor.…_phase` | The step running now. Its attributes hold tonight's timed schedule next to the normal one; while no program runs, the last run (started, ended, how it ended, summary, note). |
 | `sensor.…_program_ends` | When tonight's program ends. |
@@ -192,16 +242,26 @@ your normal program changes; ignore it and nothing does. Tonight's plan keeps ad
   controls; Sleep Climate switches the bed off at the end. Does nothing during a program.
 
 **Events**
-- **`sleep_climate_started`:** the summary, tonight's schedule, the normal schedule and the changes. Use it to build a
-  notification or a chart.
+- **`sleep_climate_started`:** the summary, tonight's schedule, the normal schedule, the changes, and `sick` (it is a
+  sick night). Use it to build a notification or a chart.
 - **`sleep_climate_note`:** the AI's note for tonight, when one is written.
 - **`sleep_climate_finished`:** fired when the program ends, with the reason: finished, switched off by hand, or the
   device couldn't be reached.
 
 **How a run behaves:**
-- Switching the bed off yourself (remote, app) for 30 seconds ends the program.
-- A run carries on after a Home Assistant restart.
-- If Oura can't be reached, or the plan is more than 3 hours old, the bed runs your normal program.
+- Each step is sent to the bed once. If the bed can't be reached then, the step is tried again every 2 minutes while
+  it lasts; a step that was sent is never sent again, so your own changes stay.
+- Switching the bed off yourself (remote, app) for 30 seconds ends the program, and nothing is sent to a bed that was
+  just switched off.
+- At the end the bed is switched off. If it can't be reached then, that is tried again every minute for half an hour.
+- A run carries on after a Home Assistant restart, without sending the current step again. If the program ended
+  during the restart, the bed is still switched off (up to 30 minutes after the end; 2 hours for a bed without a run
+  timer of its own).
+- A BedJet's own run timer is kept ahead of the program. If it ran out while the BedJet couldn't be reached, and the
+  BedJet comes back switched off, it is switched back on (not in the program's last 2 minutes, and not after a
+  restart). Sleep Climate can't tell that apart from someone switching it off by hand during the same outage.
+- If Oura can't be reached, or the plan is more than 3 hours old, the bed runs your normal program. The sick plan
+  needs no fresh plan: it is made from your program.
 
 ## Mornings
 
@@ -241,7 +301,7 @@ In °C the same values are converted. Every night it is fine-tuned from your Our
 |---|---|---|
 | Awake in the second half of last night, with your skin no warmer than usual (and the bedroom not warm) | late night +2–3 °F, less air | Raymann 2008; Haskell 1981 |
 | Less deep sleep than usual over the last 3 nights | deep-sleep hours −2 °F, more air | Haskell 1981; Okamoto-Mizuno 2012; Tsuzuki 2008 |
-| Skin temperature well above baseline | every night step −2–3 °F, more air | Tsuzuki 2008 |
+| Last night's skin temperature 0.4 °C or more above your baseline | every night step −2–3 °F, more air | Tsuzuki 2008 |
 | Low HRV balance or resting heart rate score | deep-sleep hours −1 °F | Okamoto-Mizuno 2012 |
 | When your deep sleep usually happens (if the deep-sleep hours are the cooler part of your program) | deep-sleep hours end where 75% of your deep sleep is done (2–4 h) | Haskell 1981 |
 | The bedroom is cool (under 64 °F) or warm (over 72 °F), from a room sensor or the bed's own | deep-sleep hours and late night 1–3 °F warmer or cooler | Okamoto-Mizuno 2012 |
@@ -254,7 +314,12 @@ any adjustment ran, to see whether the night that triggers it predicts the night
   then would work against what those nights show. Late-night waking peaked in December and January.
 - **Left out:** being slow to fall asleep didn't carry over, so a longer ease-down would answer noise. The nights after
   waking early for good weren't more broken, and early waking peaked in spring (light), not winter. Cool-skin nights
-  were the best ones, so there was nothing to warm.
+  were the best ones, so there was nothing to warm. Oura's slower temperature *trend* isn't a trigger by itself: on
+  2,400 nights, a raised trend without a raised night was followed by ordinary nights.
+- **Which nights count:** a night that ended less than 3 hours ago isn't read yet (a ring that syncs in the middle of
+  the night would give half a night). "Last night" must have ended within the last 24 hours, and "the last 3 nights"
+  lie within 4 days of it, so after days without the ring, old nights don't steer tonight. A fever-like night is left
+  to the [sick plan](#sick-plan).
 - **No stacking:** changes the same way on one step don't add up; the largest applies. One rough night, such as an
   illness, often trips several rules at once (raised skin temperature, low HRV, little deep sleep), and on about 10% of
   nights the old sum reached 4–6 °F. Now no night moves more than 3 °F from your normal program.
@@ -262,8 +327,10 @@ any adjustment ran, to see whether the night that triggers it predicts the night
 **Limits on every plan:**
 - No night step moves more than 6 °F (3.5 °C) from your normal program, or past the device's limits or your own (with
   the rules above, 3 °F in practice).
-- The fan stays within your night range.
-- The warm-up and wake steps never change.
+- Your limits stop the changes, never your own settings: a step you set outside them yourself runs as you set it.
+- The fan stays within your night range (a speed you set outside it yourself stays).
+- A phase you keep turning back by hand isn't pushed that way again ([It learns from you](#it-learns-from-you)).
+- The warm-up and wake steps never change (only the [sick plan](#sick-plan) touches them).
 
 Temperatures follow Home Assistant's unit system.
 

@@ -79,7 +79,7 @@ class PhaseSensor(SleepClimateEntity, SensorEntity):
                                         "normal_schedule", "changes")},
                 "note": run.get("note"), "note_refs": run.get("note_refs") or [],
                 "note_pending": run.get("note_pending", False), "ai": run.get("ai", False),
-                "ai_fallback": run.get("ai_fallback")}
+                "ai_fallback": run.get("ai_fallback"), "sick": bool(run.get("sick"))}
 
 
 class EndSensor(SleepClimateEntity, SensorEntity):

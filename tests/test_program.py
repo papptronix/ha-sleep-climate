@@ -83,14 +83,115 @@ def test_learn_suggestions():
     normal = program.preset("warm_air", "°F")
     obs = []
     for night, setting in (("11-20", 86), ("11-21", 80), ("11-22", 85), ("11-23", 86), ("11-24", 82)):
-        obs = learn.observe(obs, night, "late", 82, setting)  # planned 82 (normal 80 +2 from Oura)
-    obs = learn.observe(obs, "11-24", "late", 82, 83)  # the same night again: replaces, doesn't add
+        obs = learn.observe(obs, night, "late", 82, setting, 80)  # planned 82 (their own 80, +2 from Oura)
+    obs = learn.observe(obs, "11-24", "late", 82, 83, 80)  # the same night again: replaces, doesn't add
     s = learn.suggestions(obs, normal, "°F")
-    assert s == [{"key": "late", "label": "Late night", "from": 80, "to": 84, "nights": 4, "of": 5}]
+    # What they set (86, 85, 86, 83: the median, halves up), not their program moved by a difference from the plan.
+    assert s == [{"key": "late", "label": "Late night", "from": 80, "to": 86, "nights": 4, "of": 5}]
+    assert learn.suggestions(obs, normal, "°F", (66, 84))[0]["to"] == 84  # inside the limits
     assert learn.suggestions(learn.forget(obs, "late"), normal, "°F") == []
-    assert learn.observe([], "11-24", "wake", 100, 104) == []  # warm-up and wake don't count
+    assert learn.observe([], "11-24", "wake", 100, 104) == []  # the wake burst doesn't count
+    warm = learn.observe([], "11-24", "warmup", 100, 104)  # the warm-up is noted (for the comfort hold only)
+    assert len(warm) == 1 and learn.suggestions(warm * 5, normal, "°F") == []
     two = learn.observe(learn.observe([], "a", "early", 80, 82), "b", "early", 80, 81)
     assert learn.suggestions(two, normal, "°F") == []  # not enough nights yet
+
+
+def test_learning_from_a_plan_far_from_their_program():
+    """An AI night planned the ease-down at 84 where their own program has 90; they set it back to 90 every night.
+    That is their program, not a wish for 96 (their 90 plus the 6 they added): nothing to suggest. The AI and the
+    nightly rules are told not to plan it cooler again."""
+    from custom_components.sleep_climate.engine import learn
+
+    normal = program.preset("warm_air", "°F")
+    today = dt.date(2026, 12, 5)
+    obs = []
+    for night in ("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"):
+        obs = learn.observe(obs, night, "ease", 84, 90, 90)
+    assert learn.suggestions(obs, normal, "°F") == []
+    assert learn.comfort(obs, "°F", today) == {"ease": {"min": 90}}
+    # Set cooler than both the plan and their program on 3 nights: that one is suggested, and held.
+    obs = []
+    for night, setting in (("2026-12-01", 77), ("2026-12-02", 80), ("2026-12-03", 76), ("2026-12-04", 77)):
+        obs = learn.observe(obs, night, "early", 80, setting, 80)
+    assert learn.suggestions(obs, normal, "°F") == [
+        {"key": "early", "label": "Deep-sleep hours", "from": 80, "to": 77, "nights": 3, "of": 4}]
+    assert learn.comfort(obs, "°F", today) == {"early": {"max": 77}}
+    # One night's change isn't a habit; observations saved by older versions (no "normal") still read.
+    assert learn.comfort(learn.observe([], "2026-12-01", "late", 80, 84, 80), "°F", today) == {}
+    old = [{"night": f"12-0{k}", "key": "late", "planned": 80, "set": 83} for k in (1, 2, 3)]
+    assert learn.suggestions(old, normal, "°F")[0]["to"] == 83
+    assert learn.comfort(old, "°F", today) == {}  # (a night without a readable date doesn't hold anything)
+
+
+def test_a_phase_they_keep_turning_back_is_left_alone_for_weeks():
+    """Turned back up on two nights: the plan leaves that phase alone, also on the nights after (when there is
+    nothing to turn back, so nothing new is noted). After three weeks it is tried again: one more correction holds it
+    for another three; left as planned, it is let go."""
+    from custom_components.sleep_climate.engine import learn
+
+    day = dt.date(2026, 12, 1)
+
+    def on(k):
+        return (day + dt.timedelta(days=k)).isoformat()
+
+    def held(obs, k):
+        return learn.comfort(obs, "°F", day + dt.timedelta(days=k))
+
+    obs = learn.observe([], on(0), "early", 78, 80, 80)
+    assert held(obs, 1) == {}
+    obs = learn.observe(obs, on(1), "early", 78, 80, 80)
+    assert held(obs, 2) == {"early": {"min": 80}}
+    for k in range(2, 22):  # held nights: the plan is their own 80, and they leave it
+        obs = learn.observe(obs, on(k), "early", 80, 80, 80)
+        assert held(obs, k + 1) == {"early": {"min": 80}}, k
+    assert held(obs, 23) == {}  # three weeks after the last correction: tried again
+    again = learn.observe(obs, on(23), "early", 78, 80, 80)  # ... and turned back once more
+    assert held(again, 24) == {"early": {"min": 80}} and held(again, 44) == {"early": {"min": 80}}
+    fine = learn.observe(obs, on(23), "early", 78, 78, 80)  # ... or left as planned
+    assert held(fine, 24) == {}
+    # Both corrections lie within the last 60 days: one from long ago and a single new one aren't "keeps doing it".
+    far = learn.observe(learn.observe([], on(0), "early", 78, 80, 80), on(70), "early", 78, 80, 80)
+    assert held(far, 71) == {}
+    assert held(learn.observe(far, on(72), "early", 78, 80, 80), 73) == {"early": {"min": 80}}
+    # Both ways on the same phase: it stays where they have it. The warm-up counts too (the AI designs it).
+    obs = []
+    for k, (planned, setting) in enumerate(((78, 80), (78, 81), (83, 80), (84, 81))):
+        obs = learn.observe(obs, on(k), "late", planned, setting, 80)
+        obs = learn.observe(obs, on(k), "warmup", 98, 104, 104)
+    assert held(obs, 4) == {"late": {"min": 80, "max": 81}, "warmup": {"min": 104}}
+    assert len(learn.observe(obs * 60, on(9), "late", 80, 80, 80)) == learn.KEEP
+
+
+def test_a_minutes_morning_goes_by_the_day_it_ends_on():
+    """Sunday 11:30 PM, weekdays at a fixed 6:40, weekends "the usual time in bed": the night ends on Monday, so
+    Monday's rule decides (it ended at 7:30 by Sunday's rule)."""
+    mornings = {"weekday": {"wake": "06:40"}, "weekend": {"minutes": 480}, "day": {"minutes": 480}}
+    assert program.resolve_end(mornings, at(2026, 11, 15, 23, 30), 480) == (at(2026, 11, 16, 6, 40), "weekday")
+    # Saturday night into Sunday: the weekend's own rule, from the start.
+    assert program.resolve_end(mornings, at(2026, 11, 14, 23, 30), 480) == (at(2026, 11, 15, 7, 30), "weekend")
+    # Friday night with weekdays "minutes" and a fixed weekend time: Saturday's rule.
+    mornings = {"weekday": {"minutes": 480}, "weekend": {"wake": "08:00"}, "day": {"minutes": 480}}
+    assert program.resolve_end(mornings, at(2026, 11, 13, 23, 30), 480) == (at(2026, 11, 14, 8, 0), "weekend")
+    assert program.resolve_end(mornings, at(2026, 11, 12, 0, 30), 480) == (at(2026, 11, 12, 8, 30), "weekday")
+
+
+def test_a_night_across_a_clock_change_keeps_its_real_length():
+    """The night the clocks go forward (2027-03-14, 2:00 -> 3:00 in Los Angeles): 22:00 to 6:45 is 7 h 45 of real time,
+    and every phase gets its real minutes (counted on the clock face, the deep-sleep hours lost the hour)."""
+    now, end = at(2027, 3, 13, 22, 0), at(2027, 3, 14, 6, 45)
+    sched = program.schedule(program.preset("warm_air", "°F"), now, end)
+    assert sum(s["minutes"] for s in sched) == 465
+    by = {s["key"]: s for s in sched}
+    early_start, early_end = (dt.datetime.fromisoformat(by["early"][k]) for k in ("start", "end"))
+    assert (early_end - early_start) == dt.timedelta(minutes=180)  # ISO times with offsets: real time
+    assert sched[-1]["end"] == end.isoformat() and sched[0]["start"] == now.isoformat()
+    # "minutes from the start" and the usual time in bed are real minutes too.
+    start = at(2027, 3, 14, 1, 30)
+    assert program.minutes_between(start, program.add(start, 120)) == 120
+    assert program.add(start, 120) == at(2027, 3, 14, 4, 30)  # 1:30 + 2 h of real time is 4:30 that morning
+    assert program.resolve_end({"weekday": {"minutes": 480}, "weekend": {"minutes": 480}, "day": {"minutes": 480}},
+                               at(2027, 3, 13, 23, 0), 480)[0] == at(2027, 3, 14, 8, 0)
 
 
 @pytest.mark.parametrize("name", ["warm_air", "cool_pad"])

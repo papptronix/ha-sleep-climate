@@ -25,7 +25,8 @@
     const started = Date.now();
     const hass = {
       states, user: { id: userId, is_admin: true }, locale: { language }, config: { time_zone: timeZone },
-      entities: { [data.entities.night_program]: { platform: "sleep_climate" } },
+      // (as Home Assistant lists them: each of the sleeper's entities with its translation key)
+      entities: Object.fromEntries(Object.entries(data.entities).map(([k, id]) => [id, { platform: "sleep_climate", translation_key: k }])),
       callWS: async (m) => {
         window.__calls.push(["ws", m]);
         const d = JSON.parse(JSON.stringify(data));

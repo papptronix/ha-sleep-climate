@@ -37,13 +37,15 @@ def answer(**over) -> str:
 
 def test_parse_keeps_a_good_design_inside_the_limits() -> None:
     a = json.loads(answer())
-    a["steps"]["early"]["temp"] = 60        # below the 66 limit
+    a["steps"]["early"]["temp"] = 60        # far below their own 80
     a["steps"]["late"]["fan"] = 90          # above the night fan range
     a["steps"]["early"]["minutes"] = 999    # too long
+    a["steps"]["wake"]["minutes"] = 25      # the wake burst keeps the sleeper's own length (a best wake-up is timed for it)
     night = ai_program.parse("Here you go:\n```json\n" + json.dumps(a) + "\n```", PROFILE, STUDIES)
     by = {s["key"]: s for s in night["steps"]}
     assert [s["key"] for s in night["steps"]] == list(program.PHASES)
-    assert by["early"]["temp"] == 66 and by["late"]["fan"] == 50 and by["early"]["minutes"] == 300
+    assert by["early"]["temp"] == 74 and by["late"]["fan"] == 50 and by["early"]["minutes"] == 300  # 80 - 6: the band
+    assert by["wake"]["minutes"] == 10
     assert by["warmup"]["fan"] == 55        # warm-up and wake may go above the night range
     assert by["late"]["minutes"] is None and by["early"]["normal_temp"] == 80
     assert night["summary"] == "Cooler deep sleep, warmer late"
@@ -57,17 +59,52 @@ def test_bed_offline_limits_come_from_the_program() -> None:
     prof = dict(PROFILE, temp_min=None, temp_max=None)
     assert ai_program.limits(prof) == (70.0, 105.0)
     a = json.loads(answer())
-    a["steps"]["early"]["temp"] = 50
+    a["steps"]["early"]["temp"] = 60
     night = ai_program.parse(json.dumps(a), prof, STUDIES)
-    assert {s["key"]: s["temp"] for s in night["steps"]}["early"] == 70
+    assert {s["key"]: s["temp"] for s in night["steps"]}["early"] == 74  # within 6 °F of their own 80
     assert "70-105°F" in ai_program.prompt("Alex", [], {}, prof, STUDIES, "en")
+
+
+def test_parse_stays_near_the_sleepers_own_program() -> None:
+    """The sleeper's program is the comfort baseline: no phase further than 6 °F from it, their own setting never
+    moved by a limit, and never the way they keep undoing by hand."""
+    hot = {k: dict(v, temp=104) for k, v in json.loads(answer())["steps"].items()}  # 104 °F all night, 5 hours of it
+    by = {s["key"]: s for s in ai_program.parse(answer(steps=hot), PROFILE, STUDIES)["steps"]}
+    assert (by["early"]["temp"], by["late"]["temp"], by["prewake"]["temp"]) == (86, 86, 89)
+    assert by["warmup"]["temp"] == 104 and by["ease"]["temp"] == 96
+    # Their own warm-up of 108 is over the 104 limit: the limit holds the AI to their setting, not below it.
+    own = [dict(s, temp=108) if s["key"] == "warmup" else s for s in PROFILE["normal"]]
+    warm = dict(json.loads(answer())["steps"], warmup={"temp": 112, "fan": 55, "minutes": 8})
+    by = {s["key"]: s for s in ai_program.parse(answer(steps=warm), dict(PROFILE, normal=own), STUDIES)["steps"]}
+    assert by["warmup"]["temp"] == 108
+    # They turned the ease-down back up to 90 on recent nights: the AI's 86 isn't planned again.
+    cool = dict(json.loads(answer())["steps"], ease={"temp": 86, "fan": 35, "minutes": 40})
+    held = dict(PROFILE, comfort={"ease": {"min": 92}})
+    by = {s["key"]: s for s in ai_program.parse(answer(steps=cool), held, STUDIES)["steps"]}
+    assert by["ease"]["temp"] == 90  # no further than their own program
+    by = {s["key"]: s for s in ai_program.parse(answer(steps=cool), PROFILE, STUDIES)["steps"]}
+    assert by["ease"]["temp"] == 86
+
+
+@pytest.mark.parametrize("temp", [float("inf"), "Infinity", "NaN", 27, 240])
+def test_parse_refuses_nonsense_temperatures(temp) -> None:
+    """Not a number, or a night in the wrong unit (27 would be °C on a °F bed): refused, so the sleeper's own program
+    runs, instead of being squeezed into the limits as a flat night at one of them."""
+    steps = dict(json.loads(answer())["steps"], early={"temp": temp, "fan": 30, "minutes": 180})
+    text = json.dumps({"steps": steps, "summary": "x", "reasons": []})
+    with pytest.raises(ValueError):
+        ai_program.parse(text, PROFILE, STUDIES)
 
 
 def test_parse_celsius_rounds_to_half_degrees() -> None:
     prof = dict(PROFILE, unit="°C", temp_min=19, temp_max=40, normal=program.preset("warm_air", "°C"))
-    steps = {k: dict(v, temp=26.3) for k, v in json.loads(answer())["steps"].items()}
+    own = {s["key"]: s["temp"] for s in prof["normal"]}
+    steps = {k: dict(v, temp=own[k] + 1.3) for k, v in json.loads(answer())["steps"].items()}
     night = ai_program.parse(answer(steps=steps), prof, STUDIES)
-    assert {s["temp"] for s in night["steps"]} == {26.5}
+    assert {s["key"]: s["temp"] for s in night["steps"]} == {k: t + 1.5 for k, t in own.items()}
+    far = {k: dict(v, temp=own[k] - 9) for k, v in json.loads(answer())["steps"].items()}
+    night = ai_program.parse(answer(steps=far), prof, STUDIES)
+    assert {s["key"]: s["temp"] for s in night["steps"]}["late"] == own["late"] - 3.5  # the band, in °C
 
 
 @pytest.mark.parametrize("bad", ["no json here", answer(steps={"warmup": {"temp": 100, "minutes": 5}}),
@@ -87,7 +124,53 @@ def test_prompt_has_the_nights_limits_and_studies() -> None:
     text = ai_program.prompt("Alex", nights, {"2026-12-01": {"temperature_deviation": 0.21}}, PROFILE, STUDIES, "en")
     assert "66-104°F" in text and "fan 20-50%" in text and "temp +0.21" in text
     assert "2026-12-01 from 22:30: 4422111122223333" in text and "[2] Tassi & Muzet 2000" in text
-    assert "The bedroom is 68.5°F now." in text
+    # Their own program is the baseline, not a comparison; the room isn't in it (it is read when the night starts).
+    assert "Start from it: warmup 100°F, fan 50%, 7 min" in text and "within 6°F of theirs" in text
+    assert "the wake step keeps their 10 minutes" in text and "bedroom" not in text.lower()
+    assert "What does not: one slow night to fall asleep" in text
+    assert "by hand" not in text
+    # Where they keep turning a phase back by hand: sent as a limit on that phase, never past their own program, and
+    # nothing about the nights it happened on.
+    prof = dict(PROFILE, comfort={"ease": {"min": 92}, "late": {"min": 79, "max": 83}})
+    text = ai_program.prompt("Alex", nights, {}, prof, STUDIES, "en")
+    assert ("They keep turning these back by hand, so: ease not cooler than 90°F; late not cooler than 79°F; "
+            "late not warmer than 83°F.") in text
+    # A fever-like night is left out of what is sent: its line, its sleep stages, and the usual values.
+    ok = dict(nights[0], day="2026-11-30", hrv=61, phases="2222")
+    text = ai_program.prompt("Alex", [ok, nights[0]], {}, PROFILE, STUDIES, "en", ill={"2026-12-01"})
+    assert "2026-12-01" not in text and "HRV 52" not in text and "4422111122223333" not in text
+    assert "2026-11-30: bed" in text and "Usual over the last 1 nights" in text
+    assert "[ill]" not in text and "fever" not in text.lower()
+
+
+def test_a_phase_kept_as_the_sleeper_has_it_is_said_instead_of_the_ais_words() -> None:
+    """The AI cools the ease-down and warms the late night; they keep turning the ease-down back up. The ease-down
+    stays, and so the AI's title and note (about a night that isn't this one) go: its reason for the late night stays,
+    with a line on what was kept."""
+    a = json.loads(answer())
+    a["steps"]["ease"]["temp"] = 86
+    a["summary"] = "Cooler ease-down, warmer late"
+    a["reasons"] = [{"steps": ["ease"], "short": "Cooler ease-down", "why": "You fell asleep slowly.", "cite": [1]},
+                    {"steps": ["late"], "short": "Warmer late night", "why": "You woke after 3 AM.", "cite": [1]},
+                    {"steps": [], "short": "Your HRV is steady", "why": "No strain to plan around."}]
+    held = dict(PROFILE, comfort={"ease": {"min": 92}})
+    night = ai_program.parse(json.dumps(a), held, STUDIES)
+    by = {s["key"]: s for s in night["steps"]}
+    assert by["ease"]["temp"] == 90 and by["late"]["temp"] == 84
+    assert [c["short"] for c in night["changes"]] == [
+        "Warmer late night", "Your HRV is steady", "Ease down not cooler than 90°: you turned it up on recent nights"]
+    assert night["note"] is None and night["note_refs"] == []
+    assert night["summary"].startswith("warm-up +2°, deep-sleep hours -2°, late night +4°")
+    # Nothing kept: the AI's own words stand.
+    night = ai_program.parse(json.dumps(a), PROFILE, STUDIES)
+    assert night["summary"] == "Cooler ease-down, warmer late" and night["note"] and len(night["changes"]) == 3
+    # Everything kept: their program as it is.
+    own = {s["key"]: {"temp": s["temp"] - (3 if s["key"] in program.NIGHT_PHASES else 0), "fan": s["fan"],
+                      "minutes": s["minutes"]} for s in PROFILE["normal"]}
+    keep = dict(PROFILE, comfort={k: {"min": 200} for k in program.NIGHT_PHASES})
+    night = ai_program.parse(answer(steps=own, reasons=[{"steps": ["early"], "short": "Cooler", "why": "x"}]), keep, STUDIES)
+    assert night["summary"] == "your program as it is" and len(night["changes"]) == 4
+    assert all(c["key"] == "comfort" for c in night["changes"])
 
 
 def _bed_services(hass: HomeAssistant) -> None:

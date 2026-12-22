@@ -47,6 +47,10 @@ _LOGGER = logging.getLogger(__name__)
 PERCENT = re.compile(r"^\s*(\d{1,3})\s*%\s*$")
 TIMER_MARGIN_MIN = 5  # a BedJet's own timer runs this far past a step; the next step resets it
 TIMER_TOP_UP_MIN = 10  # a step longer than the BedJet runs at once: its timer is topped up this long before it ends
+TIMER_RETRY_S = 60  # a timer that couldn't be set (the Bluetooth link) is tried again this often
+WORD = re.compile(r"[a-z]+")
+# A temperature sensor with one of these words in its name or id measures the bed's air or water, not the room.
+NOT_THE_ROOM = frozenset({"outlet", "inlet", "water", "exhaust", "supply", "coolant", "surface", "target", "setpoint"})
 
 
 def preferred_hvac_mode(modes: list[str]) -> str:
@@ -69,21 +73,32 @@ class ClimateBed:
 
     # ----- what the device can do -----
     def room_sensor(self) -> str | None:
-        """The bed's own bedroom-temperature sensor, if it has one: a temperature sensor on the same device named for
-        the room or the air around it (a BedJet's "ambient temperature"). Not a water or outlet temperature."""
+        """The bed's own bedroom-temperature sensor, if it has one: a temperature sensor on the same device called
+        "ambient" (a BedJet's "ambient temperature"), else one whose own name has the word "room". Never one named for
+        the bed's air or water (outlet, water, ...), and "room" inside another word doesn't count: a device called
+        "Bedroom BedJet" has "bedroom" in every one of its sensors' ids, the outlet's too."""
         reg = er.async_get(self.hass)
         me = reg.async_get(self.entity_id)
         if not me or not me.device_id:
             return None
+        ambient, room = None, None
         for e in er.async_entries_for_device(reg, me.device_id):
             if e.domain != "sensor" or e.disabled_by:
                 continue
             if (e.device_class or e.original_device_class) != "temperature":
                 continue
-            words = f"{e.entity_id} {e.original_name or ''} {e.name or ''}".lower()
-            if "ambient" in words or "room" in words:
-                return e.entity_id
-        return None
+            # The sensor's own name. Its entity id starts with the device's name, so words from there count only for
+            # "ambient", and tell what a sensor measures only when it has no name of its own.
+            own = set(WORD.findall(f"{e.original_name or ''} {e.name or ''} {e.translation_key or ''}".lower()))
+            in_id = set(WORD.findall(e.entity_id.split(".", 1)[-1].lower()))
+            words = own | in_id
+            if (own or in_id) & NOT_THE_ROOM:
+                continue
+            if "ambient" in words and ambient is None:
+                ambient = e.entity_id
+            elif "room" in own and room is None:
+                room = e.entity_id
+        return ambient or room
 
     @property
     def state(self):
@@ -121,11 +136,32 @@ class ClimateBed:
     def has_fan(self) -> bool:
         return bool(self.fan_percents())
 
-    def temp_limits(self) -> tuple[float | None, float | None]:
+    def _state_limits(self) -> tuple[float | None, float | None]:
+        """The range the entity reports right now, for the mode it is in right now."""
         s = self.state
-        if not s:
+        if not s or s.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             return None, None
         return s.attributes.get(ATTR_MIN_TEMP), s.attributes.get(ATTR_MAX_TEMP)
+
+    def temp_limits(self) -> tuple[float | None, float | None]:
+        """The coolest and warmest a program can set, or (None, None) when that isn't known now.
+
+        A bed reports the range of the mode it is in (a BedJet cooling by hand: up to 78 °F; heating: 66 to 104 °F), so
+        the range counts only while the bed is off or in the program's mode: read in another mode, it squeezed every
+        step of the next plan under that mode's ceiling."""
+        s = self.state
+        if s is None or s.state not in (HVACMode.OFF, self.hvac_mode):
+            return None, None
+        return self._state_limits()
+
+    def clamp(self, temp: float) -> float:
+        """`temp` inside the program's range, where that is known."""
+        lo, hi = self.temp_limits()
+        if lo is not None:
+            temp = max(lo, temp)
+        if hi is not None:
+            temp = min(hi, temp)
+        return temp
 
     def target_temp(self) -> float | None:
         """The temperature the device is set to now (None while it is off or can't be reached)."""
@@ -146,9 +182,10 @@ class ClimateBed:
         s = self.state
         return [p for p in (s.attributes.get(ATTR_PRESET_MODES) if s else None) or [] if str(p).lower() != "none"]
 
-    def _temp_data(self, temp: float) -> dict[str, Any]:
-        """The set_temperature data for `temp`: a single target, or a narrow range on devices that only take one."""
-        lo, hi = self.temp_limits()
+    def _temp_data(self, temp: float, limits: tuple[float | None, float | None]) -> dict[str, Any]:
+        """The set_temperature data for `temp` kept inside `limits`: a single target, or a narrow range on devices
+        that only take one."""
+        lo, hi = limits
         if lo is not None:
             temp = max(lo, temp)
         if hi is not None:
@@ -186,7 +223,9 @@ class ClimateBed:
         s = self.state
         if s is None or s.state != mode:
             await self._call(SERVICE_SET_HVAC_MODE, {ATTR_HVAC_MODE: mode})
-        await self._call(SERVICE_SET_TEMPERATURE, self._temp_data(step["temp"]))
+        # Inside the program mode's range. Right after a switch from another mode the entity may still show that
+        # mode's range: then the temperature goes out as planned (if the bed refuses it, the step is tried again).
+        await self._call(SERVICE_SET_TEMPERATURE, self._temp_data(step["temp"], self.temp_limits()))
         if step.get("fan") is not None and (mode := self._fan_mode(step["fan"])):
             await self._call(SERVICE_SET_FAN_MODE, {ATTR_FAN_MODE: mode})
 
@@ -199,16 +238,20 @@ class ClimateBed:
             await self._call(SERVICE_SET_HVAC_MODE, {ATTR_HVAC_MODE: mode})
         if (preset := change.get("preset_mode")) is not None:
             await self._call(SERVICE_SET_PRESET_MODE, {ATTR_PRESET_MODE: preset})
-        if change.get("temperature") is not None:
-            await self._call(SERVICE_SET_TEMPERATURE, self._temp_data(float(change["temperature"])))
+        if change.get("temperature") is not None:  # by hand: whatever mode the bed is in, inside that mode's range
+            await self._call(SERVICE_SET_TEMPERATURE,
+                             self._temp_data(float(change["temperature"]), self._state_limits()))
         fan_mode = change.get("fan_mode")
         if fan_mode is None and change.get("fan") is not None:
             fan_mode = self._fan_mode(float(change["fan"]))
         if fan_mode is not None:
             await self._call(SERVICE_SET_FAN_MODE, {ATTR_FAN_MODE: fan_mode})
 
-    async def async_keep(self, minutes: int, last: bool) -> None:
-        """A step while the program is held: the settings stay as they are."""
+    async def async_keep(self, minutes: int, last: bool, on: bool = False) -> None:
+        """A step while the program is held, or one already sent before a restart: the settings stay as they are.
+        `on`: the bed switched itself off (its own timer ran out while it couldn't be reached): back on first."""
+        if on and self.is_off:
+            await self._call(SERVICE_SET_HVAC_MODE, {ATTR_HVAC_MODE: self.hvac_mode})
 
     async def async_run_for(self, minutes: int) -> None:
         """A run without a program lasts `minutes` from now. Sleep Climate switches the bed off at the end itself; a
@@ -221,9 +264,18 @@ class ClimateBed:
     def cancel(self) -> None:
         """The program is over or unloading: nothing of this bed's own is left waiting."""
 
-    async def async_turn_off(self) -> None:
-        if self.available and not self.is_off:
+    def ran_out(self) -> bool:
+        """The bed's own run timer, as last set here, has run out (so a bed found off switched itself off; nobody
+        did). False for beds without one."""
+        return False
+
+    async def async_turn_off(self) -> bool:
+        """Switch the bed off. False when it can't be reached now (the caller tries again)."""
+        if not self.available:
+            return False
+        if not self.is_off:
             await self._call(SERVICE_SET_HVAC_MODE, {ATTR_HVAC_MODE: HVACMode.OFF})
+        return True
 
 
 class BedJetBed(ClimateBed):
@@ -234,17 +286,22 @@ class BedJetBed(ClimateBed):
     def __init__(self, hass: HomeAssistant, entity_id: str, hvac_mode: str | None = None) -> None:
         super().__init__(hass, entity_id, hvac_mode or HVACMode.HEAT)
         self._top_up_later: CALLBACK_TYPE | None = None
-        self._timer_until: dt.datetime | None = None
+        self._timer_until: dt.datetime | None = None  # how long the bed is meant to run (a step, a "Runs for")
+        self._timer_ends: dt.datetime | None = None  # when its own timer, as last set, runs out
 
     def cancel(self) -> None:
         if self._top_up_later:
             self._top_up_later()
             self._top_up_later = None
         self._timer_until = None
+        self._timer_ends = None
 
-    async def async_turn_off(self) -> None:
+    def ran_out(self) -> bool:
+        return self._timer_ends is not None and dt_util.utcnow() >= self._timer_ends - dt.timedelta(minutes=1)
+
+    async def async_turn_off(self) -> bool:
         self.cancel()
-        await super().async_turn_off()
+        return await super().async_turn_off()
 
     def _timer(self) -> str | None:
         """The BedJet's run timer: the number entity on the same device whose id ends in runtime_remaining."""
@@ -276,9 +333,10 @@ class BedJetBed(ClimateBed):
         await super().async_apply(step, minutes, last)
         await self._set_timer(minutes + (0 if last else TIMER_MARGIN_MIN))
 
-    async def async_keep(self, minutes: int, last: bool) -> None:
+    async def async_keep(self, minutes: int, last: bool, on: bool = False) -> None:
+        await super().async_keep(minutes, last, on)
         # Held: the BedJet's own timer still has to last to this step's end, or it switches off on its own.
-        if not self.is_off:
+        if on or not self.is_off:
             await self._set_timer(minutes + (0 if last else TIMER_MARGIN_MIN))
 
     async def async_run_for(self, minutes: int) -> None:
@@ -308,14 +366,25 @@ class BedJetBed(ClimateBed):
         t = self.hass.states.get(timer)
         top = int(float(t.attributes.get("max") or 0)) if t else 0
         value = min(want, top) if top else want
-        self.cancel()
-        await self.hass.services.async_call(
-            "number", "set_value", {ATTR_ENTITY_ID: timer, "value": value}, blocking=True
-        )
+        if self._top_up_later:
+            self._top_up_later()
+            self._top_up_later = None
+        # How long the bed is meant to run from now. Kept until the timer is really set: a write that fails (the
+        # Bluetooth link dropping) is tried again, or the BedJet switches itself off when its old timer runs out.
+        self._timer_until = dt_util.utcnow() + dt.timedelta(minutes=want)
+        try:
+            await self.hass.services.async_call(
+                "number", "set_value", {ATTR_ENTITY_ID: timer, "value": value}, blocking=True
+            )
+        except Exception:
+            self._top_up_later = async_call_later(self.hass, TIMER_RETRY_S, self._top_up)
+            raise
+        self._timer_ends = dt_util.utcnow() + dt.timedelta(minutes=value)
         if top and want > top:
             # Longer than the BedJet runs at once: top its timer up before it runs out, or it switches itself off.
-            self._timer_until = dt_util.utcnow() + dt.timedelta(minutes=want)
             self._top_up_later = async_call_later(self.hass, max(1, top - TIMER_TOP_UP_MIN) * 60, self._top_up)
+        else:
+            self._timer_until = None
 
     async def _top_up(self, _now: dt.datetime) -> None:
         self._top_up_later = None
@@ -323,11 +392,16 @@ class BedJetBed(ClimateBed):
         if until is None or self.is_off:
             return
         if not self.available:  # Bluetooth link down for a moment: try again in a minute
-            self._top_up_later = async_call_later(self.hass, 60, self._top_up)
+            self._top_up_later = async_call_later(self.hass, TIMER_RETRY_S, self._top_up)
             return
         left = math.ceil((until - dt_util.utcnow()).total_seconds() / 60)
-        if left >= 1:
+        if left < 1:
+            self._timer_until = None
+            return
+        try:
             await self._set_timer(left)
+        except Exception:  # noqa: BLE001 - tried again in a minute (_set_timer has set that up)
+            _LOGGER.warning("%s: couldn't set the bed's own timer; trying again", self.entity_id, exc_info=True)
 
 
 def device_for(hass: HomeAssistant, entity_id: str, hvac_mode: str | None = None) -> ClimateBed:

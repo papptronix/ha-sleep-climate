@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.6.24";
+const VERSION = "0.7.0";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -158,6 +158,11 @@ const STRINGS = {
     runs_for: "Runs for", len_min: "{n} min", len_h: "{n} h", len_wake: "Until {time}", left_hm: "{h} h {m} min",
     turns_off: "Turns off at {time} · {left} left", own_timer: "Turns off in {left} (the bed's own timer)",
     runs_next: "Runs for {len} once you pick a mode.", runs_next_wake: "Runs until {time} once you pick a mode.",
+    mode_sick: "Sick plan", sick_night: "Sick night", sick_head: "{d}° cooler tonight",
+    sick_by_ring: "On because your ring showed a fever-like night", sick_by_you: "Turned on by you",
+    sick_plan: "Sick plan", sick_hint: "For a night when you're ill",
+    sick_on_ring: "On · your ring showed a fever-like night", sick_on_manual: "On for tonight",
+    sick_off_ring: "Off · your ring showed a fever-like night",
   },
 };
 let LANG = "en";
@@ -199,9 +204,13 @@ const NOTE_WAIT = 40e3;  // the AI note is waited for this long after a start
 // The AI program option: a night designed by the AI gets this badge (card title and pop-up).
 const SPARK = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6L12 22.5l-2.6-7.9L1.5 12l7.9-2.6z"/></svg>';
 // The mode pill on the titles: which program tonight is; gold only for the AI biorhythm.
-const modePill = (run) => (run.ai
+// A sick night (the sick plan runs instead of the usual plan or the AI's night) says so, and why it is on.
+const modePill = (run) => (run.sick
+  ? `<span class="mode sick" title="${esc(t(run.sick.source === "ring" ? "sick_by_ring" : "sick_by_you"))}">${esc(t("mode_sick"))}</span>`
+  : run.ai
   ? `<span class="mode aib" role="img" title="${t("ai_badge_label")}" aria-label="${t("ai_badge_label")}">${SPARK}<b>${t("mode_ai")}</b></span>`
   : `<span class="mode">${esc(run.program_source === "recommended" ? t("mode_recommended") : t("mode_mine"))}</span>`);
+const sickChange = (run) => (run.changes || []).find((c) => c.key === "sick") || null;
 
 const refLink = (r, text) => `<a href="${r.u}" target="_blank" rel="noopener">${text}</a>`;
 
@@ -216,16 +225,21 @@ function citedHtml(note, refs) {
 
 // The pop-up's title: what tonight is (the AI's or the plan's own words), not just "started".
 function headline(run) {
+  if (run.sick) {   // the pill says "Sick plan": the title says what that does tonight
+    const c = sickChange(run), d = c ? -Number(c.temp) : 0;
+    return d > 0 ? t("sick_head", { d: Math.round(d * 10) / 10 }) : t("sick_night");
+  }
   let s = String(run.summary || "").replace(/^AI:\s*/, "").replace(/ · .*$/, "").trim();
   if (!s || (!run.ai && (!run.plan_used || /^normal/i.test(s)))) return t(run.program_source === "recommended" ? "rec_night" : "usual_night");
   if (s.length > 22 && s.includes(",")) s = s.split(",")[0].trim();  // short, so the mode pill fits beside it
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-// The pop-up's subtitle: when it wakes you (the wake step's warm burst) and when the bed goes off.
+// The pop-up's subtitle: when it wakes you (the wake step's warm burst) and when the bed goes off. A sick night has
+// no burst: it only says when the bed goes off.
 function wakeText(run, lang) {
   const wake = (run.schedule || []).find((s) => s.key === "wake");
   const off = clock(run.end, lang);
-  if (!wake || ["day", "lie_in"].includes(run.kind)) return t("pop_sub_off", { time: off });
+  if (!wake || run.sick || ["day", "lie_in"].includes(run.kind)) return t("pop_sub_off", { time: off });
   return t("pop_sub", { start: clock(wake.start, lang), time: off });
 }
 // The dashed line: the sleeper's own program, unchanged ("Normal"); in AI mode, which one it is.
@@ -252,6 +266,12 @@ function aiWordsHtml(run) {
 
 function planWordsHtml(run, { notePending } = {}) {
   const changes = run.changes || [];
+  if (run.sick) {
+    // What the sick plan does tonight, why it is on and how it ends, in full; anything else (a lie-in) listed under it.
+    const c = sickChange(run), rest = changes.filter((x) => x !== c);
+    return (c ? `<p class="ai">${esc(c.why || c.short)}</p>` : "")
+      + (rest.length ? `<ul class="ch">${rest.map((x) => `<li>${esc(x.short || x.why)}</li>`).join("")}</ul>` : "");
+  }
   const seen = new Set();
   const refs = changes.flatMap((c) => c.refs || []).filter((r) => r && PUBMED.test(r.u) && !seen.has(r.u) && seen.add(r.u));
   const foot = refs.length ? `<p class="refs">${refs.map((r) => refLink(r, esc(r.t))).join("; ")}</p>` : "";
@@ -330,6 +350,10 @@ const STYLE = `
   .mode:not(.aib) { display: inline-flex; align-items: center; margin-left: 8px; padding: 2px 9px; border-radius: 999px;
                     vertical-align: 2px; font-size: 11px; line-height: 16px; letter-spacing: .02em; white-space: nowrap;
                     color: var(--secondary-text-color); border: 1px solid var(--divider-color); background: rgba(127,127,127,.08); }
+  /* A sick night: the same quiet pill, in the cool colour (the night runs cooler) */
+  .mode.sick { color: var(--primary-text-color);
+               border-color: color-mix(in srgb, var(--state-climate-cool-color, #2b9af9) 50%, transparent);
+               background: color-mix(in srgb, var(--state-climate-cool-color, #2b9af9) 14%, transparent); }
   .aib svg { animation: sc-ai-spin 6s linear infinite; }
   .aib::after { content: ""; position: absolute; inset: 0; transform: translateX(-130%);
                 background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, .85) 50%, transparent 65%);
@@ -451,8 +475,32 @@ const STYLE = `
   .row button.off { background: color-mix(in srgb, var(--error-color, #db4437) 16%, transparent); color: var(--error-color, #db4437); }
   .row button[hidden] { display: none; }
   .row button:disabled { opacity: .4; cursor: default; }
+  /* The sick plan (its switch): one quiet row under the controls, always there, so nothing above it moves */
+  .sickrow { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding-top: 10px;
+             border-top: 1px solid var(--divider-color); }
+  .sickrow[hidden] { display: none; }
+  .sickrow .sk { flex: 1; min-width: 0; }
+  .sickrow .skn { font-size: 14px; font-weight: 600; }
+  .sickrow .sks { font-size: 12px; color: var(--secondary-text-color); line-height: 1.4; min-height: 1.4em;
+                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sksw { flex: none; position: relative; width: 46px; height: 28px; border-radius: 14px; border: 0; padding: 0; cursor: pointer;
+          background: color-mix(in srgb, var(--primary-text-color) 20%, transparent); transition: background .2s; }
+  .sksw::before { content: ""; position: absolute; inset: -8px; }  /* a finger-sized target */
+  .sksw i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s; }
+  .sksw[aria-checked="true"] { background: var(--state-climate-cool-color, #2b9af9); }
+  .sksw[aria-checked="true"] i { transform: translateX(18px); }
+  .sksw:disabled { opacity: .5; cursor: default; }
+  @media (prefers-reduced-motion: reduce) { .sksw, .sksw i { transition: none; } }
   .err { color: var(--error-color, #db4437); font-size: 13px; }
 `;
+
+// A sleeper has two switches: Night program (what the card, the pop-up and a tile's hold are about) and Sick plan.
+const isProgramSwitch = (h, id) => {
+  const e = id && h && h.entities && h.entities[id];
+  if (!e || e.platform !== "sleep_climate" || !id.startsWith("switch.")) return false;
+  return e.translation_key ? e.translation_key === "night_program" : true;
+};
 
 class SleepClimateCard extends HTMLElement {
   constructor() {
@@ -480,7 +528,7 @@ class SleepClimateCard extends HTMLElement {
   }
 
   static getStubConfig(hass) {
-    const id = Object.keys(hass.entities || {}).find((e) => e.startsWith("switch.") && hass.entities[e].platform === "sleep_climate");
+    const id = Object.keys(hass.entities || {}).find((e) => isProgramSwitch(hass, e));
     return { entity: id || "", controls: true };
   }
 
@@ -510,19 +558,23 @@ class SleepClimateCard extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this._tick);
     clearTimeout(this._noteTimer);
+    clearTimeout(this._sickTimer);
     for (const k of Object.keys(this._timers)) if (this._timers[k]) { clearTimeout(this._timers[k]); this._send(k); }
   }
 
   // ---------- data ----------
   _ids() { return (this._data && this._data.entities) || {}; }
+  // The sleeper's Night program switch (also when their Sick plan switch was picked for the card).
+  _sw() { return this._ids().night_program || this._config.entity; }
 
   _maybeFetch() {
     const h = this._hass;
     if (!h || this._fetching) return;
-    const sw = h.states[this._config.entity];
+    const sw = h.states[this._sw()];
     const ids = this._ids();
     const st = (id) => { const s = id && h.states[id]; return s ? `${s.state}|${s.last_updated}` : ""; };
-    const key = [st(this._config.entity), st(ids.phase), st(ids.plan)].join("/");
+    // (the Sick plan switch too: turning it on or off changes tonight)
+    const key = [st(this._sw()), st(ids.phase), st(ids.plan), st(ids.sick_plan)].join("/");
     const stale = !(sw && sw.state === "on") && Date.now() - this._fetchedAt > PREVIEW_REFRESH;
     if (key === this._key && !stale && this._data) return;
     this._key = key;
@@ -583,6 +635,8 @@ class SleepClimateCard extends HTMLElement {
           <div class="lenw" hidden><div class="lbl">${t("runs_for")}</div><div class="chips len" role="radiogroup" aria-label="${t("runs_for")}"></div></div>
           <div class="row"><button class="off">${t("turn_off")}</button><button class="hold" hidden>${t("hold")}</button><button class="plan" hidden>${t("back_to_plan")}</button></div>
           <p class="note"></p>
+          <div class="sickrow" hidden><div class="sk"><div class="skn">${t("sick_plan")}</div><div class="sks"></div></div>
+            <button class="sksw" role="switch" aria-checked="false" aria-label="${t("sick_plan")}"><i></i></button></div>
         </div>
       </${tag}>`;
     const $ = (q) => this.shadowRoot.querySelector(q);
@@ -593,6 +647,7 @@ class SleepClimateCard extends HTMLElement {
     $(".plan").addEventListener("click", () => this._backToPlan());
     $(".hold").addEventListener("click", () => this._hold());
     $(".off").addEventListener("click", () => this._off());
+    $(".sksw").addEventListener("click", () => this._sick());
     // A haptic tick on every control but the settings (owner 2026-12-08; the sheet's X is outside the card)
     this.shadowRoot.addEventListener("click", (e) => {
       const b = e.target.closest("button");
@@ -687,7 +742,7 @@ class SleepClimateCard extends HTMLElement {
     if (!this._built || !this._hass) return;
     const $ = (q) => this.shadowRoot.querySelector(q);
     const d = this._data, h = this._hass;
-    const sw = h.states[this._config.entity];
+    const sw = h.states[this._sw()];
     const running = sw ? sw.state === "on" : !!(d && d.running);
     const go = $(".go");
     go.textContent = running ? t("end") : t("start");
@@ -808,6 +863,26 @@ class SleepClimateCard extends HTMLElement {
         : nx ? t("hold_next", { time: this._time(nx.start) }) : t("hold_end", { time: this._time(v.cur.step.end) });
     }
     this._drawLine(v, running, held, changed);
+    this._drawSick();
+  }
+
+  // The Sick plan switch: on by itself after a fever-like night on the ring, or for tonight when switched on here.
+  _drawSick() {
+    const row = this.shadowRoot.querySelector(".sickrow");
+    const st = this._hass.states[this._ids().sick_plan];
+    row.hidden = !st;   // (the switch was disabled in Home Assistant: no row)
+    if (!st) return;
+    const a = st.attributes || {};
+    // A tap shows at once; the switch's own state takes over as soon as it agrees (or after a few seconds).
+    if (this._sickLocal && (this._sickLocal.on === (st.state === "on") || Date.now() - this._sickLocal.at >= HOLD_LOCAL)) this._sickLocal = null;
+    const local = this._sickLocal ? this._sickLocal.on : null;
+    const on = local ?? st.state === "on";
+    const b = row.querySelector(".sksw");
+    b.setAttribute("aria-checked", String(on));
+    b.disabled = st.state === "unavailable";
+    row.querySelector(".sks").textContent = st.state === "unavailable" ? t("unreachable")
+      : on ? t(a.source === "ring" && local === null ? "sick_on_ring" : "sick_on_manual")
+      : t(a.ring_fever_like ? "sick_off_ring" : "sick_hint");
   }
 
   // Without a program: when the bed turns off (our run's end, else the bed's own timer), or how long the next start runs.
@@ -891,7 +966,7 @@ class SleepClimateCard extends HTMLElement {
 
   // ---------- actions ----------
   _call(service, data) {
-    return this._hass.callService("sleep_climate", service, data, { entity_id: this._config.entity })
+    return this._hass.callService("sleep_climate", service, data, { entity_id: this._sw() })
       .catch((e) => { this._error = e.message || String(e); });
   }
 
@@ -939,28 +1014,41 @@ class SleepClimateCard extends HTMLElement {
   }
 
   _hold() {
-    const sw = this._hass.states[this._config.entity];
+    const sw = this._hass.states[this._sw()];
     this._sentAt = Date.now();
     this._call("hold", { hold: !(sw && sw.attributes && sw.attributes.hold) });
   }
 
+  // The Sick plan switch (a program running now changes over from the stage it is in).
+  _sick() {
+    const id = this._ids().sick_plan, st = id && this._hass.states[id];
+    if (!st) return;
+    const on = !(this._sickLocal ? this._sickLocal.on : st.state === "on");
+    this._sickLocal = { on, at: Date.now() };
+    this._hass.callService("switch", on ? "turn_on" : "turn_off", { entity_id: id })
+      .catch((e) => { this._sickLocal = null; this._error = e.message || String(e); this._draw(); });
+    clearTimeout(this._sickTimer);
+    this._sickTimer = setTimeout(() => this._draw(), HOLD_LOCAL + 50);   // (back to the real state if nothing came)
+    this._draw();
+  }
+
   _off() {
-    const sw = this._hass.states[this._config.entity];
+    const sw = this._hass.states[this._sw()];
     if (sw && sw.state === "on") {
-      this._hass.callService("switch", "turn_off", { entity_id: this._config.entity });
+      this._hass.callService("switch", "turn_off", { entity_id: this._sw() });
     } else {
       this._adjust({ hvac_mode: "off" });
     }
   }
 
   async _toggle() {
-    const sw = this._hass.states[this._config.entity];
+    const sw = this._hass.states[this._sw()];
     if (!sw) return;
     const on = sw.state === "on";
     this._busy = true;
     this._draw();
     try {
-      await this._hass.callService("switch", on ? "turn_off" : "turn_on", { entity_id: this._config.entity });
+      await this._hass.callService("switch", on ? "turn_off" : "turn_on", { entity_id: this._sw() });
     } finally {
       this._busy = false;
       this._key = null;
@@ -1038,7 +1126,7 @@ async function checkPopups() {
   const h = hassNow();
   if (!h || !h.user || !h.entities || document.visibilityState === "hidden") return;
   for (const [id, e] of Object.entries(h.entities)) {
-    if (e.platform !== "sleep_climate" || !id.startsWith("switch.")) continue;
+    if (!isProgramSwitch(h, id)) continue;
     const st = h.states[id];
     if (!st || st.state !== "on") continue;
     const key = `sleep-climate-popup:${id}:${st.last_changed}`;
@@ -1046,7 +1134,7 @@ async function checkPopups() {
     popupBusy.add(key);
     try {
       const d = await h.callWS({ type: "sleep_climate/card", entity_id: id });
-      if (!d.running || !d.popup) { markShown(key); continue; }
+      if (!d.running || !d.popup || ((d.entities || {}).night_program || id) !== id) { markShown(key); continue; }
       // Started by someone else: their pop-up, not this one. Started by an automation or a voice assistant: the
       // people picked in the settings (everyone, if nobody is picked).
       if (d.run.started_by && d.run.started_by !== h.user.id) { markShown(key); continue; }
@@ -1178,7 +1266,7 @@ function nightTile(e) {
       // sleep_climate_controls: switch.…}), e.g. a stand-in shown while the bed runs without a program.
       const c = n._config || {};
       const id = (c.hold_action && c.hold_action.sleep_climate_controls) || c.entity;
-      return id && h && h.entities && h.entities[id] && h.entities[id].platform === "sleep_climate" && id.startsWith("switch.") ? id : null;
+      return isProgramSwitch(h, id) ? id : null;
     }
   }
   return null;

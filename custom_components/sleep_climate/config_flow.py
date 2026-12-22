@@ -44,6 +44,7 @@ from .const import (
     CONF_PROGRAM_SOURCE,
     CONF_PROGRAM,
     CONF_ROOM_SENSOR,
+    CONF_SICK_AUTO,
     CONF_TEMP_MAX,
     CONF_TEMP_MIN,
     DEFAULT_FAN_RANGE,
@@ -362,8 +363,10 @@ class OptionsFlow(OptionsFlow_):
                 return await self.async_step_biorhythm()
             if src == "recommended":
                 kind = o.get(CONF_PRESET) or _recommended(self.hass, o[CONF_CLIMATE])
-                mine = o.get(CONF_MY_PROGRAM) or (o[CONF_PROGRAM] if (o.get(CONF_PROGRAM_SOURCE) or "mine") == "mine"
-                                                  else None)  # your biorhythm, kept for when you come back to it
+                # Your biorhythm, kept for when you come back to it: the program in use if that is yours (a copy
+                # stored earlier may be older), else the one stored when you left it.
+                mine = (o[CONF_PROGRAM] if (o.get(CONF_PROGRAM_SOURCE) or "mine") == "mine"
+                        else o.get(CONF_MY_PROGRAM))
                 return await self._save("Night program", **{
                     CONF_PROGRAM: program.preset(kind, self.hass.config.units.temperature_unit), CONF_PRESET: kind,
                     CONF_PROGRAM_SOURCE: "recommended", CONF_AI_PROGRAM: False,
@@ -466,7 +469,8 @@ class OptionsFlow(OptionsFlow_):
     async def async_step_limits(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         o = self._o
         if user_input is not None:
-            new = {**o, CONF_LENGTH: int(user_input[CONF_LENGTH])}
+            new = {**o, CONF_LENGTH: int(user_input[CONF_LENGTH]),
+                   CONF_SICK_AUTO: bool(user_input.get(CONF_SICK_AUTO, True))}
             if user_input.get(CONF_ROOM_SENSOR):
                 new[CONF_ROOM_SENSOR] = user_input[CONF_ROOM_SENSOR]
             else:
@@ -497,5 +501,6 @@ class OptionsFlow(OptionsFlow_):
                 vol.Required(CONF_FAN_MAX, default=o.get(CONF_FAN_MAX, DEFAULT_FAN_RANGE[1])): NumberSelector(
                     NumberSelectorConfig(min=0, max=100, step=5, unit_of_measurement="%", mode=NumberSelectorMode.BOX)),
             })
+        schema[vol.Required(CONF_SICK_AUTO, default=o.get(CONF_SICK_AUTO, True))] = BooleanSelector()
         return self.async_show_form(step_id="limits", data_schema=vol.Schema(schema),
                                     description_placeholders={"room_state": _room_state(self.hass, o)})

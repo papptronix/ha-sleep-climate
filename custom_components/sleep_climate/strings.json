@@ -147,7 +147,11 @@
           "temp_max": "Warmest night temperature (optional)",
           "fan_min": "Lowest night fan",
           "fan_max": "Highest night fan",
-          "room_sensor": "Bedroom temperature sensor (empty: the bed's own, if it has one)"
+          "room_sensor": "Bedroom temperature sensor (empty: the bed's own, if it has one)",
+          "sick_auto": "Sick plan by itself after a fever-like night"
+        },
+        "data_description": {
+          "sick_auto": "After a night that looked like a fever on your ring (skin temperature well over your usual), the night runs cooler and without a wake-up burst, until a normal night. Turned off, only the Sick plan switch turns it on."
         }
       },
       "summary": {
@@ -224,7 +228,7 @@
       },
       "ai_confirm": {
         "title": "Send {name}'s sleep data to {provider}?",
-        "description": "⚠️ The AI biorhythm sends {name}'s sleep data to **{provider}** every day, so it can design the night:\n- the last 14 nights from Oura: bed and wake times, time to fall asleep, deep sleep, REM, time awake, efficiency, heart rate, HRV and body temperature;\n- the newest 3 nights' sleep stages, 5 minutes at a time;\n- the name you entered, your program, your limits and the bedroom temperature.",
+        "description": "⚠️ The AI biorhythm sends {name}'s sleep data to **{provider}** every day, so it can design the night:\n- the last 14 nights from Oura: bed and wake times, time to fall asleep, deep sleep, REM, time awake, efficiency, heart rate, HRV and body temperature, with your usual values over the last 60 nights (nights that looked like a fever are left out);\n- the newest 3 nights' sleep stages, 5 minutes at a time;\n- the name you entered, your program and your limits, and any phase you keep turning back by hand (as a limit, such as \"not cooler than 90°\").",
         "menu_options": {
           "ai_on": "Yes, send it and turn on the AI biorhythm",
           "init": "Cancel"
@@ -279,6 +283,9 @@
     "switch": {
       "night_program": {
         "name": "Night program"
+      },
+      "sick_plan": {
+        "name": "Sick plan"
       }
     },
     "sensor": {

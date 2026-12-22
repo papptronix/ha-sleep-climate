@@ -1,0 +1,9 @@
+{
+  "entity": {
+    "switch": {
+      "sick_plan": {
+        "default": "mdi:emoticon-sick-outline"
+      }
+    }
+  }
+}

@@ -460,7 +460,8 @@ async def test_card_data(hass: HomeAssistant, entry, hass_ws_client) -> None:
     assert msg["success"], msg
     r = msg["result"]
     assert r["title"] == "Alex" and r["climate_entity"] == BED and r["running"] is False and r["has_fan"] is True
-    assert set(r["entities"]) == {"night_program", "plan", "phase", "ends"}
+    assert set(r["entities"]) == {"night_program", "sick_plan", "plan", "phase", "ends"}
+    assert r["run"]["sick"] is None
     assert r["run"]["end"].startswith("2026-11-19T06:40")  # if started now
     assert [s["key"] for s in r["run"]["schedule"]] == list(program.PHASES)
     await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": "switch.nope"})
@@ -559,7 +560,7 @@ async def test_bedjet_offline_still_has_fan(hass: HomeAssistant, entry) -> None:
 
 async def test_bedjet_timer_topped_up_past_its_limit(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     """A step longer than the BedJet runs at once (2 hours at a warm setting): its timer is set to the most it takes,
-    then topped up before it runs out, so the bed doesn't switch itself off mid-step (Nikki, 12-15 00:38)."""
+    then topped up before it runs out, so the bed doesn't switch itself off mid-step."""
     from homeassistant.helpers import device_registry as dr
     from custom_components.sleep_climate.devices import BedJetBed
 
@@ -823,7 +824,7 @@ async def test_oura_history_saved(hass: HomeAssistant, entry, aioclient_mock: Ai
     assert saved["sleeps"] and set(next(iter(saved["sleeps"].values()))) <= {
         "id", "day", "type", "bedtime_start", "bedtime_end", "sleep_phase_5_min", "latency", "deep_sleep_duration",
         "rem_sleep_duration", "awake_time", "total_sleep_duration", "efficiency", "average_heart_rate",
-        "lowest_heart_rate", "average_hrv"}
+        "lowest_heart_rate", "average_hrv", "average_breath"}
     n = len(first)
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()

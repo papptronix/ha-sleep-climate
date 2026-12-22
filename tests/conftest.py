@@ -37,7 +37,8 @@ def no_pubmed(request):
 
 
 def oura_night(day: dt.date, *, bed: str = "22:30", hours: float = 8.0, latency_min: int = 12, deep_min: int = 90,
-               late_awake_epochs: int = 0, tz: str = "-08:00", seed: int = 0) -> dict:
+               late_awake_epochs: int = 0, tz: str = "-08:00", seed: int = 0, breath: float | None = 14.5,
+               lowest_hr: int = 48) -> dict:
     """A plausible Oura `sleep` document for the night ending on `day`."""
     rnd = random.Random(seed or day.toordinal())
     h, m = (int(x) for x in bed.split(":"))
@@ -65,8 +66,8 @@ def oura_night(day: dt.date, *, bed: str = "22:30", hours: float = 8.0, latency_
         "bedtime_start": iso(start), "bedtime_end": iso(end),
         "latency": latency_min * 60, "deep_sleep_duration": ph.count("1") * 300, "rem_sleep_duration": ph.count("3") * 300,
         "awake_time": ph.count("4") * 300, "total_sleep_duration": sum(ph.count(c) for c in "123") * 300,
-        "efficiency": 90, "average_heart_rate": 55 + rnd.random(), "lowest_heart_rate": 48, "average_hrv": 45,
-        "sleep_phase_5_min": ph,
+        "efficiency": 90, "average_heart_rate": 55 + rnd.random(), "lowest_heart_rate": lowest_hr, "average_hrv": 45,
+        "average_breath": breath, "sleep_phase_5_min": ph,
     }
 
 
