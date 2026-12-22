@@ -369,13 +369,17 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return bool(self._ai_task and not self._ai_task.done())
 
     def ai_night(self, now: dt.datetime) -> dict[str, Any] | None:
-        """The AI-designed night to run now, if there is a recent one for the current settings."""
+        """The AI-designed night to run now, if there is a recent one for the current settings: as the bed can run
+        it, like normal() (a design made while the bed couldn't be reached, after a restart say, didn't know the
+        bed's range: its 105 on a bed that stops at 104 would be drawn a degree over the sleeper's own program)."""
         a = self.ai
         if not (self.ai_mode and a and a.get("steps")):
             return None
         if now - dt_util.parse_datetime(a["computed"]) > AI_FRESH or a.get("settings") != self._settings_key():
             return None
-        return a
+        clamp = self.device.clamp
+        return dict(a, steps=[dict(s, temp=clamp(s["temp"]), normal_temp=clamp(s.get("normal_temp", s["temp"])))
+                              for s in a["steps"]])
 
     def _settings_key(self) -> str:
         """What the AI's design depends on besides the nights: a changed limit or program asks for a new design."""

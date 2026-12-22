@@ -171,6 +171,14 @@ def test_a_phase_kept_as_the_sleeper_has_it_is_said_instead_of_the_ais_words() -
     night = ai_program.parse(answer(steps=own, reasons=[{"steps": ["early"], "short": "Cooler", "why": "x"}]), keep, STUDIES)
     assert night["summary"] == "your program as it is" and len(night["changes"]) == 4
     assert all(c["key"] == "comfort" for c in night["changes"])
+    # The AI itself keeps their program: its own title would read as a change, so the title says what runs. Its note
+    # and reasons (why it kept the program) stay.
+    same = {s["key"]: {"temp": s["temp"], "fan": s["fan"], "minutes": s["minutes"]} for s in PROFILE["normal"]}
+    night = ai_program.parse(answer(steps=same, summary="Warmer start, steady night"), PROFILE, STUDIES)
+    assert night["summary"] == "your program as it is" and night["note"] and len(night["changes"]) == 2
+    same["early"]["minutes"] += 15  # one phase longer: a design of its own, under its own title
+    night = ai_program.parse(answer(steps=same, summary="Longer deep sleep"), PROFILE, STUDIES)
+    assert night["summary"] == "Longer deep sleep"
 
 
 def _bed_services(hass: HomeAssistant) -> None:

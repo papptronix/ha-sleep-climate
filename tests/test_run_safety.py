@@ -510,6 +510,34 @@ async def test_the_ai_night_gets_tonights_bedroom(hass: HomeAssistant, entry) ->
     assert room and "cool bedroom (58°)" in room[0]["short"]
 
 
+async def test_an_ai_night_designed_while_the_bed_was_out_of_reach(hass: HomeAssistant, entry) -> None:  # noqa: F811
+    """A design made while the bed couldn't be reached (right after a restart, say) didn't know the bed's range. Used
+    once the bed is back, it is drawn and run inside that range, like the sleeper's own program: not a degree over a
+    program that stops at the bed's limit."""
+    bed_services(hass)
+    own = {s["key"]: {"temp": s["temp"], "fan": s["fan"], "minutes": s["minutes"]} for s in entry.options["program"]}
+    async_mock_service(hass, "ai_task", "generate_data", supports_response=SupportsResponse.ONLY,
+                       response={"data": answer(steps=own)})
+    hass.states.async_set(BED, "unavailable")
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "ai_task_entity": "ai_task.writer",
+                                                           "ai_program": True})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    c = entry.runtime_data.coordinator
+    assert {s["key"]: s["temp"] for s in c.ai["steps"]}["warmup"] == 100  # designed with their own 100
+
+    hass.states.async_set(BED, "off", {"hvac_modes": ["off", "heat"], "supported_features": 25, "min_temp": 66,
+                                       "max_temp": 98, "fan_modes": [f"{p}%" for p in range(5, 101, 5)]})
+    await hass.async_block_till_done()
+    run = entry.runtime_data.runner.preview(START.replace(tzinfo=PST))
+    by = {s["key"]: s for s in run["schedule"]}
+    normal = {s["key"]: s for s in run["normal_schedule"]}
+    assert run["ai"] and run["summary"].startswith("AI: your program as it is")
+    for key in ("warmup", "wake"):
+        assert by[key]["temp"] == 98 == normal[key]["temp"] == by[key]["normal_temp"], key
+    assert all(by[k]["temp"] == normal[k]["temp"] for k in by)  # nothing drawn as changed
+
+
 async def test_a_suggestion_goes_into_the_program_it_was_measured_against(hass: HomeAssistant, entry) -> None:  # noqa: F811
     """With the AI biorhythm over the recommended program, the sleeper's own biorhythm is the baseline: an accepted
     suggestion changes that, not the recommended program. A change to a recommended program makes it theirs."""

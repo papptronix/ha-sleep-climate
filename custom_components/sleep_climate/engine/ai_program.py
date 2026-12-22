@@ -15,7 +15,8 @@ refused, not squeezed into the range); each phase within 6 °F of the sleeper's 
 the way the sleeper keeps undoing by hand; night fan speeds inside the night fan range; each phase's length inside a
 sane range, the wake step as long as the sleeper's own (a "best" wake-up is timed for it). When a phase had to be
 kept where the sleeper keeps putting it, the AI's own words may no longer fit the night: its note is dropped, its
-reasons for those phases too, and the title and a line say what runs instead. An answer that can't be
+reasons for those phases too, and the title and a line say what runs instead. A design that is the sleeper's own
+program, step for step, is titled as that (the AI's title would read as a change). An answer that can't be
 used raises ValueError, and the night falls back to the sleeper's own program (runner.py). The wake-up time is not
 the AI's: the night still ends at the morning's wake-up from the Mornings settings.
 """
@@ -38,6 +39,7 @@ MINUTES = {          # each phase's allowed length (late fills the rest of the n
 }
 # A temperature this far outside the limits isn't a design to trim: it is an answer in the wrong unit, or nonsense.
 FAR_OUTSIDE = {"°F": 15, "°C": 8}
+AS_IT_IS = "your program as it is"  # tonight's title when the night that runs is the sleeper's own program
 STUDY_TOPICS = ("early", "late", "warm_skin", "air", "timing", "wake", "room", "strain", "general")
 
 PROMPT = """You design {name}'s night for a bed climate device ({device}), from their recent Oura ring nights and \
@@ -270,8 +272,12 @@ def parse(text: str, profile: dict[str, Any], studies: list[dict[str, Any]]) -> 
         changes = [c for c in changes if not c["steps"] or set(c["steps"]) - kept]
         changes.extend(planner.held_change(key, text) for key, text in held)
         parts = [f"{s['label'].lower()} {s['temp'] - s['normal_temp']:+g}°" for s in steps if s["temp"] != s["normal_temp"]]
-        summary = (", ".join(parts) or "your program as it is")[:60]
+        summary = (", ".join(parts) or AS_IT_IS)[:60]
         note, refs = "", []
+    elif all((s["temp"], s["fan"], s["minutes"]) == (s["normal_temp"], s["normal_fan"], s["normal_minutes"])
+             for s in steps):
+        # The AI kept the sleeper's program: its own title ("Warmer start, steady night") would read as a change.
+        summary = AS_IT_IS
     return {"steps": steps, "changes": changes, "summary": summary, "note": note or None,
             "note_refs": refs if note else []}
 
