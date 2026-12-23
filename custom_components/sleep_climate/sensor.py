@@ -43,6 +43,7 @@ class PlanSensor(SleepClimateEntity, SensorEntity):
         out = {**{k: d[k] for k in ("computed", "for_night", "steps", "changes", "facts", "mornings")},
                "suggestions": self.data.runner.suggestions}
         c = self.data.coordinator
+        out["sick_plan"] = c.sick_status(dt_util.now())  # {"on", "signs", "since"} while the ring says ill
         if c.ai_mode:  # the AI program option: its latest design
             a = c.ai or {}
             out.update(ai_summary=a.get("summary"), ai_designed=a.get("computed"), ai_for_night=a.get("for_night"),

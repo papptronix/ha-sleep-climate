@@ -358,7 +358,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
     wake: best_wake()'s result for the profile's "best" windows (computed less often: it reads 2 years of nights).
     now: the time (timezone-aware). Nights that may still be going are left out, and "last night" is told by the
          clock; without it, by the calendar day.
-    sick: the sick plan is on tonight ({"source": "ring" | "manual", "signs": ...}): the sick night (engine/sick.py)
+    sick: the sick plan is on tonight ({"signs", "since"}): the sick night (engine/sick.py)
           instead of the rules.
     """
     unit = profile.get("unit", "°F")
@@ -465,10 +465,10 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         facts["fever_like_nights"] = sorted(ill)
 
     # ----- the sick plan -----
-    # On after a fever-like night (or switched on by hand): the sick night instead of the rules below.
+    # On after a fever-like night: the sick night instead of the rules below.
     if sick:
         steps, done = sick_plan.night(profile["normal"], profile)
-        facts["sick"] = {k: sick.get(k) for k in ("source", "signs", "since") if sick.get(k) is not None}
+        facts["sick"] = {k: sick.get(k) for k in ("signs", "since") if sick.get(k) is not None}
         return {"summary": sick_plan.summary(steps), "for_night": today.isoformat(), "mornings": mornings,
                 "steps": steps, "changes": [sick_plan.change(sick, done)], "facts": facts}
 

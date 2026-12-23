@@ -1,9 +1,7 @@
 {
-  "entity": {
-    "switch": {
-      "sick_plan": {
-        "default": "mdi:emoticon-sick-outline"
-      }
+  "services": {
+    "regular_plan": {
+      "service": "mdi:bed-clock"
     }
   }
 }

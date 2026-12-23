@@ -15,8 +15,8 @@ one looked like any other: the ring can't see an illness coming.
 
 So the sick plan follows the newest night: on after a fever-like one, off again after a clear one. A night's verdict
 holds until the next night has been read, and for 32 hours at most (a ring that wasn't worn or hasn't synced doesn't
-keep the sick plan on for a second evening). A switch turns it on by hand (the first evening, which the ring can't
-know about) or off.
+keep the sick plan on for a second evening). It is always automatic; the sleeper can go back to their regular plan for
+that illness.
 
 The sick night is the sleeper's own program, changed in up to four places. It is a comfort plan drawn from how those
 nights went and from the usual course of a fever (chills first, heat later), not something a trial has tested:
@@ -176,7 +176,7 @@ def night(normal: list[dict[str, Any]], profile: dict[str, Any]) -> tuple[list[d
 def change(decision: dict[str, Any], done: dict[str, Any]) -> dict[str, Any]:
     """The sick night's one line in tonight's changes: what it does and why it is on.
 
-    decision: {"source": "ring" | "manual", "signs": signs() (ring)}; done: night()'s second result."""
+    decision: {"signs": signs()}; done: night()'s second result."""
     parts, short = [], []
     if done["cooler"]:
         parts.append(f"the deep-sleep hours and the late night run {done['cooler']:g}° cooler"
@@ -191,14 +191,10 @@ def change(decision: dict[str, Any], done: dict[str, Any]) -> dict[str, Any]:
     if done["burst"]:
         parts.append("there is no burst at wake-up, so the bed won't wake you if you sleep on")
         short.append("no wake-up burst")
-    if decision.get("source") == "ring":
-        found = signs_text(decision.get("signs"))
-        why = ("Your ring showed a fever-like night" + (f" ({found} over your usual)" if found else "")
-               + ": " + ("; ".join(parts) or "your program runs as it is") + ". It ends by itself after a normal "
-               "night; the Sick plan switch turns it off sooner.")
-    else:
-        why = ("You turned the sick plan on: " + ("; ".join(parts) or "your program runs as it is") + ". It stays on "
-               "for tonight; after that your ring decides.")
+    found = signs_text(decision.get("signs"))
+    why = ("The sick plan is on because your ring showed a fever-like night" + (f" ({found} over your usual)" if found else "")
+           + ": " + ("; ".join(parts) or "your program runs as it is") + ". It ends by itself after a normal night. "
+           "To go back sooner, tap “Use my regular plan” in the bed's controls.")
     steps = (["early", "late"] if done["cooler"] or done["air"] else []) + (["warmup"] if done["warmup"] else []) \
         + (["wake"] if done["burst"] else [])
     return {"key": "sick", "steps": steps, "temp": -done["cooler"], "fan": done["air"], "minutes": 0, "why": why,

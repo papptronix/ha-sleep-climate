@@ -45,6 +45,8 @@ def ws_card(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         "run": {k: run.get(k) for k in ("started", "end", "kind", "summary", "plan_used", "schedule", "normal_schedule",
                                         "changes", "note", "note_refs", "note_pending", "started_by", "ai",
                                         "ai_mode", "ai_fallback", "ai_designed", "program_source", "sick")},
+        # While the ring says ill: the sick plan is on, or the sleeper went back to their regular plan.
+        "sick_plan": data.coordinator.sick_status(dt_util.now()),
         "popup": entry.options.get(CONF_POPUP, True),
         # Who sees the pop-up when nobody in particular started the program (an automation, a voice assistant):
         # these people's logins, or everyone when none are picked.

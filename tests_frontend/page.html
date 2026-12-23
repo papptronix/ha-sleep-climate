@@ -29,7 +29,7 @@
       entities: Object.fromEntries(Object.entries(data.entities).map(([k, id]) => [id, { platform: "sleep_climate", translation_key: k }])),
       callWS: async (m) => {
         window.__calls.push(["ws", m]);
-        const d = JSON.parse(JSON.stringify(data));
+        const d = JSON.parse(JSON.stringify(window.__data || data));
         if (noteLater && Date.now() - started > 2500) { d.run.note = noteLater; d.run.note_pending = false; }
         return d;
       },

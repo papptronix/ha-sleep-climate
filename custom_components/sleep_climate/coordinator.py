@@ -10,10 +10,9 @@ from functools import partial
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
-from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -31,7 +30,6 @@ from .const import (
     CONF_PROGRAM,
     CONF_PROGRAM_SOURCE,
     CONF_ROOM_SENSOR,
-    CONF_SICK_AUTO,
     CONF_TEMP_MAX,
     CONF_TEMP_MIN,
     DEFAULT_FAN_RANGE,
@@ -59,7 +57,8 @@ SLEEP_KEYS = ("id", "day", "type", "bedtime_start", "bedtime_end", "sleep_phase_
 # Raised when SLEEP_KEYS gains a field: a history saved with fewer fields is read from Oura once more, whole (the old
 # nights stay in use until that has worked).
 KEYS_VERSION = 2
-SICK_OFF_DAYS = 7  # the sick plan switched off during an illness stays off at most this long
+# "My regular plan" holds for the illness: a fever-like night more than this long after the last one is a new one.
+EPISODE_GAP = dt.timedelta(days=7)
 
 
 def _read_version() -> str:
@@ -103,11 +102,11 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._refill = False  # the saved history lacks a field: read it all once more
         self._plan_inputs: tuple | None = None  # the nights and readiness of the last update (for a new plan at once)
         self._fetched: str | None = None  # when Oura was last read
-        # The sick plan (engine/sick.py): what the ring said about last night, and the switch's word over it.
+        # The sick plan (engine/sick.py): what the ring said about last night, and whether the sleeper went
+        # back to their regular plan for this illness.
         self._sick_store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.sick")
         self.ring: dict[str, Any] | None = None
-        self._sick: dict[str, Any] = {}  # {"mode": "on" | "off", "at": ISO, "until": ISO (on)}
-        self._sick_expiry: CALLBACK_TYPE | None = None
+        self._regular: dict[str, Any] = {}  # {"at": ISO, "night": the illness's newest fever-like night so far}
         # From the runner: what the bed was set to at the end of each phase, against the plan (engine/learn.py).
         self.observations: list[dict[str, Any]] = []
 
@@ -116,9 +115,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.ai = await self._ai_store.async_load()
         saved_sick = await self._sick_store.async_load() or {}
         self.ring = saved_sick.get("ring")
-        self._sick = saved_sick.get("override") or {}
-        self._sick_housekeeping(dt_util.now())
-        self._arm_sick_expiry()
+        self._regular = saved_sick.get("regular") or {}  # ("override", up to 0.7, was the switch's: not read)
+        self._follow_illness(dt_util.now())
         saved = await self._store.async_load()
         if not saved:
             return
@@ -209,84 +207,55 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return now - dt_util.parse_datetime(r["ended"]) <= sick.VALID
 
     def sick_tonight(self, now: dt.datetime) -> dict[str, Any] | None:
-        """Whether the sick plan is on now, and why: {"source": "ring", "signs", "since"} after a fever-like night,
-        {"source": "manual", "until"} when switched on by hand; None when it is off (also: switched off by hand
-        while the ring says ill)."""
-        o = self._sick
-        if o.get("mode") == "on" and o.get("until") and now < dt_util.parse_datetime(o["until"]):
-            return {"source": "manual", "until": o["until"]}
-        if self._ring_turns_on(now) and o.get("mode") != "off":
-            return {"source": "ring", "signs": self.ring.get("signs"), "since": self.ring.get("since")}
-        return None
+        """The sick plan, if it is on now: {"signs", "since"} after a fever-like night. None after a clear one, and when
+        the sleeper went back to their regular plan for this illness."""
+        return None if self._regular else self._illness(now)
 
-    def _ring_turns_on(self, now: dt.datetime) -> bool:
-        """The ring says ill, and it may turn the sick plan on by itself (the setting; on unless turned off)."""
-        return self.ring_sick(now) and bool(self.config_entry.options.get(CONF_SICK_AUTO, True))
+    def _illness(self, now: dt.datetime) -> dict[str, Any] | None:
+        return {"signs": self.ring.get("signs"), "since": self.ring.get("since")} if self.ring_sick(now) else None
 
-    def _sick_housekeeping(self, now: dt.datetime) -> bool:
-        """Drop a switch setting that has run its course. True if it changed."""
-        o = self._sick
-        if o.get("mode") == "on":
-            over = not o.get("until") or now >= dt_util.parse_datetime(o["until"])
-        elif o.get("mode") == "off":
-            # Off for this illness: until a clear night that ended after it was switched off (or a week at most).
-            at = dt_util.parse_datetime(o["at"])
-            r = self.ring or {}
-            clear_since = bool(r.get("ended")) and not r.get("sick") and dt_util.parse_datetime(r["ended"]) > at
-            over = clear_since or now - at > dt.timedelta(days=SICK_OFF_DAYS)
-        else:
-            return False
+    def sick_status(self, now: dt.datetime) -> dict[str, Any] | None:
+        """For the card and the plan sensor, while the ring says ill: {"on": the sick plan is on (False: their regular
+        plan was asked for), "signs": what the ring showed, "since": the first fever-like night}. Else None."""
+        ill = self._illness(now)
+        return ill and {"on": not self._regular, "signs": sick.signs_text(ill["signs"]) or None, "since": ill["since"]}
+
+    def _follow_illness(self, now: dt.datetime) -> None:
+        """"My regular plan" lasts as long as the illness it was asked for: until a clear night. A fever-like night
+        with a clear one before it, or long after the last one, is a new illness: the sick plan is on again."""
+        o, r = self._regular, self.ring or {}
+        if not o:
+            return
+        try:
+            at, last = dt_util.parse_datetime(o["at"]), dt.date.fromisoformat(o["night"])
+            if r.get("sick"):
+                night = dt.date.fromisoformat(r["night"])
+                over = dt.date.fromisoformat(r["since"]) > last or night - last > EPISODE_GAP
+                if not over and night > last:
+                    self._regular = {**o, "night": r["night"]}
+            else:
+                over = bool(r.get("ended")) and dt_util.parse_datetime(r["ended"]) > at or now.date() - last > EPISODE_GAP
+        except (KeyError, TypeError, ValueError):
+            over = True
         if over:
-            self._sick = {}
-        return over
-
-    @callback
-    def _arm_sick_expiry(self) -> None:
-        if self._sick_expiry:
-            self._sick_expiry()
-            self._sick_expiry = None
-        if self._sick.get("mode") == "on" and self._sick.get("until"):
-            self._sick_expiry = async_track_point_in_time(self.hass, self._sick_expired,
-                                                          dt_util.parse_datetime(self._sick["until"]))
-
-    @callback
-    def _sick_expired(self, _now: dt.datetime) -> None:
-        self._sick_expiry = None
-        if self._sick_housekeeping(dt_util.now()):
-            self._save_sick()
-            self.config_entry.async_create_background_task(self.hass, self.async_replan(), f"{DOMAIN} plan")
+            self._regular = {}
 
     def _save_sick(self) -> None:
-        self._sick_store.async_delay_save(lambda: {"ring": self.ring, "override": self._sick}, 5)
+        self._sick_store.async_delay_save(lambda: {"ring": self.ring, "regular": self._regular}, 5)
 
-    @callback
-    def async_stop_sick_timer(self) -> None:
-        """Unloading."""
-        if self._sick_expiry:
-            self._sick_expiry()
-            self._sick_expiry = None
-
-    async def async_set_sick(self, on: bool) -> None:
-        """The Sick plan switch. On: the sick plan applies tonight (until the next noon that is 6+ hours away; after
-        that the ring decides again). Off while the ring says ill: off for this illness. Either one, when the ring
-        already says the same: back to following the ring."""
+    async def async_regular_plan(self, regular: bool) -> None:
+        """The sleeper's own word while the ring says ill: their regular plan instead of the sick plan, for this
+        illness; or the sick plan after all. Without a fever-like night there is nothing to choose."""
         now = dt_util.now()
-        if on == self._ring_turns_on(now):
-            self._sick = {}
-        elif on:
-            until = now.replace(hour=12, minute=0, second=0, microsecond=0)
-            while until < now + dt.timedelta(hours=6):
-                until += dt.timedelta(days=1)
-            self._sick = {"mode": "on", "at": now.isoformat(timespec="seconds"), "until": until.isoformat()}
-        else:
-            self._sick = {"mode": "off", "at": now.isoformat(timespec="seconds")}
-        self._arm_sick_expiry()
+        if not self.ring_sick(now):
+            return
+        self._regular = {"at": now.isoformat(timespec="seconds"), "night": self.ring["night"]} if regular else {}
         self._save_sick()
-        _LOGGER.info("%s: sick plan %s", self.config_entry.title, "on" if self.sick_tonight(now) else "off")
+        _LOGGER.info("%s: %s for this illness", self.config_entry.title, "their regular plan" if regular else "the sick plan")
         await self.async_replan()
 
     async def async_replan(self) -> None:
-        """Tonight's plan again from the nights already read (the sick plan was switched), without asking Oura."""
+        """Tonight's plan again from the nights already read (the sick plan came on or went), without asking Oura."""
         if self._plan_inputs is None:
             self.async_update_listeners()
             return
@@ -341,11 +310,10 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # through the hours in which the following night has ended but isn't read yet.
         over = planner.settled(nights, now)
         ring = sick.ring_status(over, sick.newest(over, now), ready_by_day)
-        if ring != self.ring or self._sick_housekeeping(now):
+        if ring != self.ring:
             first = ring.get("sick") and not (self.ring or {}).get("sick")
             self.ring = ring
-            self._sick_housekeeping(now)
-            self._arm_sick_expiry()
+            self._follow_illness(now)
             self._save_sick()
             if first:
                 _LOGGER.info("%s: last night was fever-like (%s): the sick plan is %s", self.config_entry.title,

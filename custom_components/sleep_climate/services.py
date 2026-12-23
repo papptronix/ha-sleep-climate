@@ -1,5 +1,5 @@
 """Services for the card's controls (and automations): change the bed now, hold it for the night, put it back to the
-plan, or say how long it runs without a program."""
+plan, say how long it runs without a program, or use the regular plan instead of the sick plan."""
 from __future__ import annotations
 
 import voluptuous as vol
@@ -37,6 +37,11 @@ async def _back_to_plan(entity, call) -> None:
     await entity.data.runner.async_back_to_plan()
 
 
+async def _regular_plan(entity, call) -> None:
+    await entity.data.coordinator.async_regular_plan(call.data["regular"])
+    await entity.data.runner.async_sick_changed()  # a program running now follows
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     # Targets: the sleeper's Night program switch.
@@ -51,3 +56,6 @@ def async_setup_services(hass: HomeAssistant) -> None:
         func=_run_for)
     service.async_register_platform_entity_service(
         hass, DOMAIN, "back_to_plan", entity_domain=SWITCH_DOMAIN, schema=None, func=_back_to_plan)
+    service.async_register_platform_entity_service(
+        hass, DOMAIN, "regular_plan", entity_domain=SWITCH_DOMAIN,
+        schema={vol.Optional("regular", default=True): cv.boolean}, func=_regular_plan)

@@ -147,11 +147,7 @@
           "temp_max": "Warmest night temperature (optional)",
           "fan_min": "Lowest night fan",
           "fan_max": "Highest night fan",
-          "room_sensor": "Bedroom temperature sensor (empty: the bed's own, if it has one)",
-          "sick_auto": "Sick plan by itself after a fever-like night"
-        },
-        "data_description": {
-          "sick_auto": "After a night that looked like a fever on your ring (skin temperature well over your usual), the night runs cooler and without a wake-up burst, until a normal night. Turned off, only the Sick plan switch turns it on."
+          "room_sensor": "Bedroom temperature sensor (empty: the bed's own, if it has one)"
         }
       },
       "summary": {
@@ -283,9 +279,6 @@
     "switch": {
       "night_program": {
         "name": "Night program"
-      },
-      "sick_plan": {
-        "name": "Sick plan"
       }
     },
     "sensor": {
@@ -350,6 +343,16 @@
     "back_to_plan": {
       "name": "Back to plan",
       "description": "Sets the bed to the step running now, as planned, and ends a hold."
+    },
+    "regular_plan": {
+      "name": "Use the regular plan",
+      "description": "While the sick plan is on after a fever-like night: runs the regular plan instead, for this illness. A program running now changes over. Does nothing when your ring shows no fever-like night.",
+      "fields": {
+        "regular": {
+          "name": "Regular plan",
+          "description": "On for the regular plan, off to go back to the sick plan."
+        }
+      }
     },
     "run_for": {
       "name": "Runs for",

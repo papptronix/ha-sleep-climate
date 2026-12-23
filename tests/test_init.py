@@ -460,8 +460,8 @@ async def test_card_data(hass: HomeAssistant, entry, hass_ws_client) -> None:
     assert msg["success"], msg
     r = msg["result"]
     assert r["title"] == "Alex" and r["climate_entity"] == BED and r["running"] is False and r["has_fan"] is True
-    assert set(r["entities"]) == {"night_program", "sick_plan", "plan", "phase", "ends"}
-    assert r["run"]["sick"] is None
+    assert set(r["entities"]) == {"night_program", "plan", "phase", "ends"}
+    assert r["run"]["sick"] is None and r["sick_plan"] is None
     assert r["run"]["end"].startswith("2026-11-19T06:40")  # if started now
     assert [s["key"] for s in r["run"]["schedule"]] == list(program.PHASES)
     await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": "switch.nope"})

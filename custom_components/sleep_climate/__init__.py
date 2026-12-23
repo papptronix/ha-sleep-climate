@@ -11,7 +11,7 @@ from pathlib import Path
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import config_entry_oauth2_flow, config_validation as cv
+from homeassistant.helpers import config_entry_oauth2_flow, config_validation as cv, entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
@@ -70,7 +70,20 @@ class SleepClimateData:
 type SleepClimateConfigEntry = ConfigEntry[SleepClimateData]
 
 
+@callback
+def _remove_sick_switch(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Up to 0.7 the sick plan had a switch and a setting. It is always automatic now: neither is left behind."""
+    reg = er.async_get(hass)
+    old = reg.async_get_entity_id("switch", DOMAIN, f"{entry.unique_id or entry.entry_id}_sick_plan")
+    if old:
+        reg.async_remove(old)
+    if "sick_auto" in entry.options:
+        hass.config_entries.async_update_entry(
+            entry, options={k: v for k, v in entry.options.items() if k != "sick_auto"})
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: SleepClimateConfigEntry) -> bool:
+    _remove_sick_switch(hass, entry)
     implementation = await config_entry_oauth2_flow.async_get_config_entry_implementation(hass, entry)
     session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
     device = device_for(hass, entry.options[CONF_CLIMATE], entry.options.get(CONF_HVAC_MODE))
@@ -89,9 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SleepClimateConfigEntry)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
         await runner.async_shutdown()
-        coordinator.async_stop_sick_timer()
         raise
-    entry.async_on_unload(coordinator.async_stop_sick_timer)
 
     @callback
     def refresh_studies(_now: dt.datetime | None = None) -> None:

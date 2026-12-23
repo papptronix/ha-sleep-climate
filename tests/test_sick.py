@@ -70,11 +70,11 @@ def test_the_sick_night_is_the_sleepers_own_program_with_four_changes():
     assert (by["wake"]["temp"], by["wake"]["fan"], by["wake"]["minutes"]) == (83, 35, 10)  # no burst at wake-up
     assert done == {"cooler": 3, "air": 15, "warmup": 20, "burst": True}
     assert by["late"]["normal_temp"] == 80 and by["warmup"]["normal_minutes"] == 7
-    c = sick.change({"source": "ring", "signs": {"skin": 1.8, "breath": 1.9, "lowest_hr": 12}}, done)
+    c = sick.change({"signs": {"skin": 1.8, "breath": 1.9, "lowest_hr": 12}}, done)
     assert c["short"] == "Sick plan: night −3°, more air, longer warm start, no wake-up burst"
     assert "skin temperature +1.8 °C, breathing +1.9/min, lowest heart rate +12 bpm over your usual" in c["why"]
     assert "ends by itself after a normal night" in c["why"] and c["refs"] == [] and c["topics"] == []
-    assert sick.change({"source": "manual"}, done)["why"].startswith("You turned the sick plan on: ")
+    assert c["why"].startswith("The sick plan is on because your ring showed") and "regular plan" in c["why"]
     assert sick.summary(steps) == "Sick plan · deep-sleep hours -3°, late night -3°"
 
 
@@ -101,11 +101,11 @@ def test_the_sick_night_respects_what_the_program_already_is():
 def test_the_plan_is_the_sick_night_while_the_sick_plan_is_on():
     ns = nights(breath=16.4, lowest_hr=58, late_awake_epochs=12)
     st = sick.ring_status(ns, ns[-1], ready(1.3))
-    p = planner.plan(ns, ready(1.3), PROFILE, TODAY, sick={"source": "ring", "signs": st["signs"], "since": st["since"]})
+    p = planner.plan(ns, ready(1.3), PROFILE, TODAY, sick={"signs": st["signs"], "since": st["since"]})
     by = {s["key"]: s for s in p["steps"]}
     assert p["summary"].startswith("Sick plan") and [c["key"] for c in p["changes"]] == ["sick"]
     assert by["late"]["temp"] == 77 and by["ease"]["temp"] == 90 and by["wake"]["temp"] == 83
-    assert p["facts"]["sick"]["source"] == "ring" and p["facts"]["fever_like_nights"] == [TODAY.isoformat()]
+    assert p["facts"]["sick"]["since"] == st["since"] and p["facts"]["fever_like_nights"] == [TODAY.isoformat()]
     assert p["mornings"]["weekday"]  # the night still ends at the morning's wake-up
 
 

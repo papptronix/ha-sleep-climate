@@ -159,10 +159,9 @@ const STRINGS = {
     turns_off: "Turns off at {time} · {left} left", own_timer: "Turns off in {left} (the bed's own timer)",
     runs_next: "Runs for {len} once you pick a mode.", runs_next_wake: "Runs until {time} once you pick a mode.",
     mode_sick: "Sick plan", sick_night: "Sick night", sick_head: "{d}° cooler tonight",
-    sick_by_ring: "On because your ring showed a fever-like night", sick_by_you: "Turned on by you",
-    sick_plan: "Sick plan", sick_hint: "For a night when you're ill",
-    sick_on_ring: "On · your ring showed a fever-like night", sick_on_manual: "On for tonight",
-    sick_off_ring: "Off · your ring showed a fever-like night",
+    sick_by_ring: "On because your ring showed a fever-like night",
+    sick_is_on: "Sick plan is on", sick_is_off: "Your regular plan is on", sick_why: "Your ring showed a fever-like night",
+    sick_regular: "Use my regular plan", sick_back: "Use the sick plan",
   },
 };
 let LANG = "en";
@@ -206,7 +205,7 @@ const SPARK = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true
 // The mode pill on the titles: which program tonight is; gold only for the AI biorhythm.
 // A sick night (the sick plan runs instead of the usual plan or the AI's night) says so, and why it is on.
 const modePill = (run) => (run.sick
-  ? `<span class="mode sick" title="${esc(t(run.sick.source === "ring" ? "sick_by_ring" : "sick_by_you"))}">${esc(t("mode_sick"))}</span>`
+  ? `<span class="mode sick" title="${esc(t("sick_by_ring"))}">${esc(t("mode_sick"))}</span>`
   : run.ai
   ? `<span class="mode aib" role="img" title="${t("ai_badge_label")}" aria-label="${t("ai_badge_label")}">${SPARK}<b>${t("mode_ai")}</b></span>`
   : `<span class="mode">${esc(run.program_source === "recommended" ? t("mode_recommended") : t("mode_mine"))}</span>`);
@@ -475,27 +474,20 @@ const STYLE = `
   .row button.off { background: color-mix(in srgb, var(--error-color, #db4437) 16%, transparent); color: var(--error-color, #db4437); }
   .row button[hidden] { display: none; }
   .row button:disabled { opacity: .4; cursor: default; }
-  /* The sick plan (its switch): one quiet row under the controls, always there, so nothing above it moves */
+  /* While the ring says ill: one quiet row under the controls, with the way back to the regular plan */
   .sickrow { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding-top: 10px;
              border-top: 1px solid var(--divider-color); }
   .sickrow[hidden] { display: none; }
   .sickrow .sk { flex: 1; min-width: 0; }
   .sickrow .skn { font-size: 14px; font-weight: 600; }
-  .sickrow .sks { font-size: 12px; color: var(--secondary-text-color); line-height: 1.4; min-height: 1.4em;
-                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sksw { flex: none; position: relative; width: 46px; height: 28px; border-radius: 14px; border: 0; padding: 0; cursor: pointer;
-          background: color-mix(in srgb, var(--primary-text-color) 20%, transparent); transition: background .2s; }
-  .sksw::before { content: ""; position: absolute; inset: -8px; }  /* a finger-sized target */
-  .sksw i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s; }
-  .sksw[aria-checked="true"] { background: var(--state-climate-cool-color, #2b9af9); }
-  .sksw[aria-checked="true"] i { transform: translateX(18px); }
-  .sksw:disabled { opacity: .5; cursor: default; }
-  @media (prefers-reduced-motion: reduce) { .sksw, .sksw i { transition: none; } }
+  .sickrow .sks { font-size: 12px; color: var(--secondary-text-color); line-height: 1.4; }
+  .skb { flex: none; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 12px; cursor: pointer; font: inherit;
+         font-size: 13px; font-weight: 600; color: var(--primary-text-color);
+         background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); }
   .err { color: var(--error-color, #db4437); font-size: 13px; }
 `;
 
-// A sleeper has two switches: Night program (what the card, the pop-up and a tile's hold are about) and Sick plan.
+// The sleeper's Night program switch: what the card, the pop-up and a tile's hold are about.
 const isProgramSwitch = (h, id) => {
   const e = id && h && h.entities && h.entities[id];
   if (!e || e.platform !== "sleep_climate" || !id.startsWith("switch.")) return false;
@@ -564,7 +556,7 @@ class SleepClimateCard extends HTMLElement {
 
   // ---------- data ----------
   _ids() { return (this._data && this._data.entities) || {}; }
-  // The sleeper's Night program switch (also when their Sick plan switch was picked for the card).
+  // The sleeper's Night program switch (also when another of their entities was picked for the card).
   _sw() { return this._ids().night_program || this._config.entity; }
 
   _maybeFetch() {
@@ -573,8 +565,7 @@ class SleepClimateCard extends HTMLElement {
     const sw = h.states[this._sw()];
     const ids = this._ids();
     const st = (id) => { const s = id && h.states[id]; return s ? `${s.state}|${s.last_updated}` : ""; };
-    // (the Sick plan switch too: turning it on or off changes tonight)
-    const key = [st(this._sw()), st(ids.phase), st(ids.plan), st(ids.sick_plan)].join("/");
+    const key = [st(this._sw()), st(ids.phase), st(ids.plan)].join("/");
     const stale = !(sw && sw.state === "on") && Date.now() - this._fetchedAt > PREVIEW_REFRESH;
     if (key === this._key && !stale && this._data) return;
     this._key = key;
@@ -635,8 +626,8 @@ class SleepClimateCard extends HTMLElement {
           <div class="lenw" hidden><div class="lbl">${t("runs_for")}</div><div class="chips len" role="radiogroup" aria-label="${t("runs_for")}"></div></div>
           <div class="row"><button class="off">${t("turn_off")}</button><button class="hold" hidden>${t("hold")}</button><button class="plan" hidden>${t("back_to_plan")}</button></div>
           <p class="note"></p>
-          <div class="sickrow" hidden><div class="sk"><div class="skn">${t("sick_plan")}</div><div class="sks"></div></div>
-            <button class="sksw" role="switch" aria-checked="false" aria-label="${t("sick_plan")}"><i></i></button></div>
+          <div class="sickrow" hidden><div class="sk"><div class="skn"></div><div class="sks">${t("sick_why")}</div></div>
+            <button class="skb"></button></div>
         </div>
       </${tag}>`;
     const $ = (q) => this.shadowRoot.querySelector(q);
@@ -647,7 +638,7 @@ class SleepClimateCard extends HTMLElement {
     $(".plan").addEventListener("click", () => this._backToPlan());
     $(".hold").addEventListener("click", () => this._hold());
     $(".off").addEventListener("click", () => this._off());
-    $(".sksw").addEventListener("click", () => this._sick());
+    $(".skb").addEventListener("click", () => this._sick());
     // A haptic tick on every control but the settings (owner 2026-12-08; the sheet's X is outside the card)
     this.shadowRoot.addEventListener("click", (e) => {
       const b = e.target.closest("button");
@@ -866,23 +857,20 @@ class SleepClimateCard extends HTMLElement {
     this._drawSick();
   }
 
-  // The Sick plan switch: on by itself after a fever-like night on the ring, or for tonight when switched on here.
+  // While the ring says ill: the sick plan is on by itself, or the sleeper went back to their regular plan.
+  _sickOn() {
+    const d = this._data, on = d.sick_plan ? !!d.sick_plan.on : d.running && d.run.sick ? true : null;
+    // A tap shows at once; what Home Assistant says takes over as soon as it agrees (or after a few seconds).
+    if (this._sickLocal && (on === null || this._sickLocal.on === on || Date.now() - this._sickLocal.at >= HOLD_LOCAL)) this._sickLocal = null;
+    return this._sickLocal ? this._sickLocal.on : on;
+  }
+
   _drawSick() {
-    const row = this.shadowRoot.querySelector(".sickrow");
-    const st = this._hass.states[this._ids().sick_plan];
-    row.hidden = !st;   // (the switch was disabled in Home Assistant: no row)
-    if (!st) return;
-    const a = st.attributes || {};
-    // A tap shows at once; the switch's own state takes over as soon as it agrees (or after a few seconds).
-    if (this._sickLocal && (this._sickLocal.on === (st.state === "on") || Date.now() - this._sickLocal.at >= HOLD_LOCAL)) this._sickLocal = null;
-    const local = this._sickLocal ? this._sickLocal.on : null;
-    const on = local ?? st.state === "on";
-    const b = row.querySelector(".sksw");
-    b.setAttribute("aria-checked", String(on));
-    b.disabled = st.state === "unavailable";
-    row.querySelector(".sks").textContent = st.state === "unavailable" ? t("unreachable")
-      : on ? t(a.source === "ring" && local === null ? "sick_on_ring" : "sick_on_manual")
-      : t(a.ring_fever_like ? "sick_off_ring" : "sick_hint");
+    const row = this.shadowRoot.querySelector(".sickrow"), on = this._sickOn();
+    row.hidden = on === null;
+    if (on === null) return;
+    row.querySelector(".skn").textContent = t(on ? "sick_is_on" : "sick_is_off");
+    row.querySelector(".skb").textContent = t(on ? "sick_regular" : "sick_back");
   }
 
   // Without a program: when the bed turns off (our run's end, else the bed's own timer), or how long the next start runs.
@@ -1019,13 +1007,12 @@ class SleepClimateCard extends HTMLElement {
     this._call("hold", { hold: !(sw && sw.attributes && sw.attributes.hold) });
   }
 
-  // The Sick plan switch (a program running now changes over from the stage it is in).
+  // Back to the regular plan for this illness, or to the sick plan after all (a program running now changes over).
   _sick() {
-    const id = this._ids().sick_plan, st = id && this._hass.states[id];
-    if (!st) return;
-    const on = !(this._sickLocal ? this._sickLocal.on : st.state === "on");
+    const on = !this._sickOn();
     this._sickLocal = { on, at: Date.now() };
-    this._hass.callService("switch", on ? "turn_on" : "turn_off", { entity_id: id })
+    this._hass.callService("sleep_climate", "regular_plan", { entity_id: this._sw(), regular: !on })
+      .then(() => { this._key = null; this._maybeFetch(); })
       .catch((e) => { this._sickLocal = null; this._error = e.message || String(e); this._draw(); });
     clearTimeout(this._sickTimer);
     this._sickTimer = setTimeout(() => this._draw(), HOLD_LOCAL + 50);   // (back to the real state if nothing came)

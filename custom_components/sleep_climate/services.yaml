@@ -42,6 +42,16 @@ hold:
       default: true
       selector:
         boolean:
+regular_plan:
+  target:
+    entity:
+      integration: sleep_climate
+      domain: switch
+  fields:
+    regular:
+      default: true
+      selector:
+        boolean:
 run_for:
   target:
     entity:

@@ -21,7 +21,7 @@
 - ⚡ **Set up in minutes.** Install, sign in to Oura, pick your bed: a research-based program is ready to go.
 - 🌙 **One tap at bedtime.** Your whole night runs itself: warm-up, ease-down, deep sleep, late night, wake-up.
 - 💍 **Tuned by your ring.** Last night's Oura data adjusts tonight: warmer after restless nights, cooler when deep sleep runs short.
-- 🤒 **Eases off when you're ill.** After a fever-like night on your ring, a sick plan runs the night cooler, with no wake-up burst.
+- 🤒 **Eases off when you're ill.** After a fever-like night on your ring, a sick plan comes on by itself: a cooler night, with no wake-up burst.
 - ⏰ **Wakes you at the right moment.** It ends at your alarm, or at the time your Oura history says you wake easiest.
 - 📚 **Backed by science.** Every change cites a peer-reviewed study, from a library kept fresh from PubMed.
 - ✨ **Or let AI design it.** Switch to the AI biorhythm: a fully custom night from your Oura data, with its reasons.
@@ -94,9 +94,9 @@ icon_hold_action:
    Without a program, **Runs for** (30 min · 1 h · 2 h · Until your wake-up) says how long the bed runs: picked while
    it runs, from now; picked while it's off, for the next start from the controls. The last pick is remembered, the
    sheet shows when the bed turns off, and Sleep Climate switches it off then (a BedJet's own timer is set to match).
-   Until a length is picked, the bed's own timer decides (a BedJet's 30 min shows as picked). At the bottom, **Sick
-   plan** shows whether the [sick plan](#sick-plan) is on and switches it. The sheet opens while your finger is still
-   down, so a long press never comes out as a tap.
+   Until a length is picked, the bed's own timer decides (a BedJet's 30 min shows as picked). While the
+   [sick plan](#sick-plan) is on, a line at the bottom says so and takes you back to your regular plan. The sheet opens
+   while your finger is still down, so a long press never comes out as a tap.
 3. **Tap it again** to end the program early (the bed switches off). A second tap within 3 seconds of starting is
    ignored, so a double tap can't start and end it.
 
@@ -158,18 +158,19 @@ night has been read (about three hours after you got up), so a morning back in b
 newer night it runs out 32 hours after the night ended: a ring that wasn't worn or hasn't synced doesn't keep the sick
 plan on for a second evening.
 
-**The switch.** `switch.…_sick_plan`, also at the bottom of the bed's controls, shows whether it is on tonight and
-why. The ring can't see an illness coming, so on the first evening turn it on yourself: it stays on for that night,
-and after that your ring decides. Turn it off while your ring says ill and it stays off for that illness. Switched
-while a program runs, the program changes over from the phase running now. If you'd rather it never turned on by
-itself: **Settings → Limits → Sick plan by itself after a fever-like night**.
+**Going back to your regular plan.** There is nothing to switch on: the sick plan always comes on by itself. Changing
+the temperature or fan, or **Hold**, works as on any night. To drop the sick plan altogether, tap **Use my regular
+plan** at the bottom of the bed's controls: your regular plan (your biorhythm, the recommended program or the AI's)
+runs instead, and a program that is running changes over from its current phase. That holds for this illness, also when
+the next night is fever-like again; after a normal night, the next fever-like one brings the sick plan back. **Use the
+sick plan** in the same place undoes it. For automations: `sleep_climate.regular_plan`.
 
 **How it was checked.** On about 2,400 ring nights of two sleepers, 45 were fever-like (1–3% of nights). They had
 27–45 minutes more waking, spread over the whole night, 16–27 minutes less deep sleep, and a heart rate that stayed
 high all night. The night after a fever-like one was fever-like again in a quarter to over half of the cases; once a
-night was clear, the next one never was (16 cases). The night before the first one looked like any other, which is
-why the first evening needs the switch. The sick night is a comfort plan drawn from those nights and the usual course
-of a fever. No trial has tested it, and it is not medical advice.
+night was clear, the next one never was (16 cases). The night before the first one looked like any other, so
+the first evening of an illness runs as usual: change the bed by hand and tap **Hold**. The sick night is a comfort
+plan drawn from those nights and the usual course of a fever. No trial has tested it, and it is not medical advice.
 
 ### The card (optional)
 
@@ -200,7 +201,7 @@ saves it and brings you back to the list; close the window when you're done.
 - **Mornings:** how weekdays and weekends end (below).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, a
   bedroom temperature sensor (left empty, the bed's own room sensor if it has one, like a BedJet's ambient
-  temperature), and whether the sick plan turns on by itself.
+  temperature).
 - **Pop-up and AI:** the pop-up on or off, who sees it (the person who started it; for automations and voice
   assistants, everyone or the people you pick), and the AI task (optional) for the AI note and the AI biorhythm.
 
@@ -226,8 +227,7 @@ Nothing is noted on a held night or a sick night. Tonight's plan keeps adjusting
 | Entity | |
 |---|---|
 | `switch.…_night_program` | On while tonight's program runs. Off ends it and switches the bed off. Attributes `run_length` (the last Runs for pick: minutes or `wake`) and `turns_off_at` (when a run without a program ends); during a program also `sick` (it is a sick night). |
-| `switch.…_sick_plan` | On while the [sick plan](#sick-plan) applies tonight; switch it yourself for tonight. Attributes `source` (`ring` or `manual`), `signs` (what the ring showed, over your usual), `since` (the first fever-like night), `until` (switched on by hand: when the ring decides again) and `ring_fever_like` (the ring's verdict, whatever the switch says). |
-| `sensor.…_tonight_s_plan` | Tonight's plan in a few words. Its attributes hold the steps, the changes with reasons and references, and the data behind them. |
+| `sensor.…_tonight_s_plan` | Tonight's plan in a few words. Its attributes hold the steps, the changes with reasons and references, and the data behind them; and while your ring says you're ill, `sick_plan`: `on` (false: you went back to your regular plan), `signs` (what the ring showed, over your usual) and `since` (the first fever-like night). |
 | `sensor.…_phase` | The step running now. Its attributes hold tonight's timed schedule next to the normal one; while no program runs, the last run (started, ended, how it ended, summary, note). |
 | `sensor.…_program_ends` | When tonight's program ends. |
 
@@ -237,6 +237,8 @@ Nothing is noted on a held night or a sick night. Tonight's plan keeps adjusting
 - **`sleep_climate.hold`:** keep the bed as it is for the rest of tonight's program (`hold: false` lets the next step
   follow the program again). While held, the program doesn't learn from the bed's settings.
 - **`sleep_climate.back_to_plan`:** the step running now, as planned; ends a hold.
+- **`sleep_climate.regular_plan`:** while the [sick plan](#sick-plan) is on, your regular plan instead, for this illness;
+  with `regular: false`, the sick plan again. Does nothing when the ring shows no fever-like night.
 - **`sleep_climate.run_for`:** how long the bed runs without a program: `length` in minutes (5 to 720) or `wake` (the
   next wake-up, at most 12 hours away). Applied from now if the bed is on, and remembered for the next start from the
   controls; Sleep Climate switches the bed off at the end. Does nothing during a program.

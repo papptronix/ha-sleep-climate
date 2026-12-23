@@ -167,7 +167,7 @@ class NightRunner:
     def preview(self, now: dt.datetime, keep: dict[str, Any] | None = None) -> dict[str, Any]:
         """Tonight's run if it started at `now`: the sick night while the sick plan is on, else the plan's steps if it
         is fresh, else the normal program; fitted to the morning.
-        `keep`: the run going now, planned again (the sick plan was switched): its start, end and kind stay."""
+        `keep`: the run going now, planned again (the sick plan came on or went): its start, end and kind stay."""
         o = self.entry.options
         length = int(o.get(CONF_LENGTH, DEFAULT_LENGTH))
         normal, source = self.coordinator.normal()  # with the AI biorhythm on: its fallback
@@ -246,7 +246,7 @@ class NightRunner:
             "summary": summary,
             "plan_used": bool(sick) or usable or bool(ai),
             "program_source": source,  # the dashed line: your biorhythm or recommended (the AI's fallback in AI mode)
-            "sick": sick,  # the sick plan runs tonight: {"source": "ring" | "manual", ...}
+            "sick": sick,  # the sick plan runs tonight: {"signs", "since"}
             "ai": bool(ai),
             "ai_mode": self.coordinator.ai_mode,
             "ai_fallback": ai_fallback,
@@ -306,13 +306,12 @@ class NightRunner:
                 f"{DOMAIN} note")
 
     async def async_sick_changed(self) -> None:
-        """The Sick plan switch was used: a program running now changes over, if that turned the sick plan on or
-        off for it."""
+        """The sleeper chose their regular plan or the sick plan: a program running now changes over to it."""
         if self.running and bool(self.run.get("sick")) != bool(self.coordinator.sick_tonight(dt_util.now())):
             await self.async_replan()
 
     async def async_replan(self) -> None:
-        """Tonight's run planned again while it goes (the sick plan was switched on or off): the same start and end,
+        """Tonight's run planned again while it goes (the sick plan came on or went): the same start and end,
         the new steps from the one running now on. Nothing happens to a held bed until the hold ends."""
         if not self.running:
             return
