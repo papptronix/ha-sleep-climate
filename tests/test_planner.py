@@ -50,7 +50,7 @@ def test_restless_late_warms_when_skin_is_not_warm():
     s = by_key(p)
     assert s["late"]["temp"] == 80 + 2 and s["late"]["fan"] == 30 and s["early"]["temp"] == 80
     c = next(c for c in p["changes"] if c["short"].startswith("Late night"))
-    assert "skin no warmer than usual" in c["why"] and [r["t"] for r in c["refs"]] == ["Raymann 2008", "Haskell 1981"]
+    assert c["why"].startswith("Awake 60 min after") and [r["t"] for r in c["refs"]] == ["Raymann 2008", "Haskell 1981"]
     p = run(_restless(2), ready)
     assert by_key(p)["late"]["temp"] == 80 + 3  # 2 of the last 3 nights
 

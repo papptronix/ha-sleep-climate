@@ -14,7 +14,7 @@
 //
 // The integration loads this file on every dashboard; there is no resource to add.
 
-const VERSION = "0.7.1";
+const VERSION = "0.9.0";
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUBMED = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/;
 const PREVIEW_REFRESH = 5 * 60e3;
@@ -125,14 +125,22 @@ const STRINGS = {
   en: {
     chart_label: "Tonight's temperatures", chart_label_vs: "Tonight's temperatures against the normal program",
     normal_off: "normal off", writing: "Writing tonight's summary…",
-    normal_tonight: "Your biorhythm tonight: nothing in your recent Oura data calls for a change.",
-    normal_no_plan: "Your biorhythm (no fresh Oura plan).",
-    rec_tonight: "The recommended program, built from sleep research: a warm start to fall asleep, cooler deep-sleep hours, and a warm finish to wake you. Nothing in your recent Oura data calls for a change tonight.",
-    rec_no_plan: "The recommended program (no fresh Oura plan).", rec_night: "The recommended night",
+    normal_tonight: "Nothing in your nights calls for a change.", normal_no_plan: "No fresh Oura data, so no changes.",
+    rec_tonight: "Warm to fall asleep, cooler for deep sleep, warm to wake you.",
+    rec_no_plan: "No fresh Oura data, so no changes.", rec_night: "The recommended night",
+    rec_basis: "The recommended program is built from sleep research.", why: "Why",
+    goal_asleep: "Fall asleep faster", goal_deep: "Deeper sleep", goal_awake: "Fewer wake-ups", goal_mornings: "Easier mornings",
+    last_asleep: "{n} min to fall asleep", last_deep: "{n} min deep sleep", last_awake: "{n} min awake",
+    last_mornings: "{n} of 14 mornings from light sleep",
+    lately_asleep: "{n} min to fall asleep lately", lately_deep: "{n} min deep sleep lately", lately_awake: "{n} min awake lately",
+    lately_mornings: "{n} of 14 mornings from light sleep",
+    usual_asleep: "Usually {n} min to fall asleep", usual_deep: "Usually {n} min deep sleep", usual_awake: "Usually {n} min awake",
+    usual_mornings: "Usually {n} of 14 mornings from light sleep",
+    goal_usually: "usually {n}", goal_was: "was {n}",
     cfg_entity: "Night program", cfg_name: "Name", cfg_controls: "Show the bed's controls",
     cfg_missing: "Pick a Sleep Climate night program switch (entity)",
     settings: "Settings", close: "Close", cooler: "Cooler", warmer: "Warmer", less_fan: "Less fan", more_fan: "More fan",
-    loading: "Loading…", tonight: "Tonight", if_started_now: "If started now", normal: "Normal", steps: "Steps",
+    loading: "Loading…", tonight: "Tonight", if_started_now: "If started now", normal: "Normal",
     tonights_steps: "Tonight's steps", start: "Start tonight's program", end: "End tonight's program",
     status_running: "{step} stage · until {time}", status_held: "Holding · until {time}", status_starting: "Starting · until {time}",
     status_preview: "{summary} · would run until {time}",
@@ -151,7 +159,7 @@ const STRINGS = {
     phase_prewake: "Before waking", phase_wake: "Wake",
     card_description: "Tonight's night program against your normal one, with the reasons, and the bed's controls.",
     ai_badge_label: "Designed by AI from your recent nights", ai_tonight: "AI's night", ai_if_started_now: "AI's night if started now",
-    ai_fallback: "AI biorhythm: {reason}. {program} runs.", fb_mine: "Your biorhythm", fb_rec: "The recommended program",
+    ai_fallback: "No AI night: {reason}.",
     your_biorhythm: "Your biorhythm", recommended: "Recommended", usual_night: "Your usual night",
     pop_sub: "Wakes you at {start} · off at {time}", pop_sub_off: "Off at {time}",
     mode_ai: "AI biorhythm", mode_mine: "Your biorhythm", mode_recommended: "Recommended",
@@ -213,15 +221,6 @@ const sickChange = (run) => (run.changes || []).find((c) => c.key === "sick") ||
 
 const refLink = (r, text) => `<a href="${r.u}" target="_blank" rel="noopener">${text}</a>`;
 
-// The AI note with its citations ([1], [2, 3]) as small numbers linked to the studies.
-function citedHtml(note, refs) {
-  const ok = (n) => refs[n - 1] && PUBMED.test(refs[n - 1].u);
-  return esc(note).replace(/\s?\[(\d+(?:\s*,\s*\d+)*)\]/g, (m, nums) => {
-    const links = nums.split(/\s*,\s*/).map(Number).filter(ok).map((n) => refLink(refs[n - 1], n));
-    return links.length ? `<sup>${links.join(",")}</sup>` : "";
-  });
-}
-
 // The pop-up's title: what tonight is (the AI's or the plan's own words), not just "started".
 function headline(run) {
   if (run.sick) {   // the pill says "Sick plan": the title says what that does tonight
@@ -244,46 +243,56 @@ function wakeText(run, lang) {
 // The dashed line: the sleeper's own program, unchanged ("Normal"); in AI mode, which one it is.
 const normalName = (run) => (run.program_source === "recommended" ? t("recommended") : t("your_biorhythm"));
 
-// What changes tonight, and why: the AI's note if there is one (citing tonight's studies), else the plan's own lines
-// with their studies underneath.
-function wordsHtml(run, { notePending } = {}) {
-  const fallback = run.ai_mode && !run.ai && run.ai_fallback
-    ? `<p class="muted aifb">${esc(t("ai_fallback", { reason: run.ai_fallback,
-      program: t(run.program_source === "recommended" ? "fb_rec" : "fb_mine") }))}</p>` : "";
-  return fallback + (run.ai ? aiWordsHtml(run) : planWordsHtml(run, { notePending }));
+// Why tonight is as it is, in one line: the AI's own, else the plan's (the reasons had "way too many
+// words"). A night the AI should have designed but didn't says that instead; its reasons are still there when asked for.
+const MARKS = /\s?\[\d+(?:\s*,\s*\d+)*\]/g;   // (study numbers in a note written by an earlier version)
+function leadText(run, pending) {
+  if (run.ai_mode && !run.ai && run.ai_fallback) return t("ai_fallback", { reason: run.ai_fallback });
+  if (run.note) return run.note.replace(MARKS, "");
+  if (pending) return null;
+  return run.why || t(`${run.program_source === "recommended" ? "rec" : "normal"}_${run.plan_used ? "tonight" : "no_plan"}`);
+}
+function leadHtml(run, pending) {
+  const text = leadText(run, pending);
+  return text === null ? `<p class="lead wait">${esc(t("writing"))}</p>` : `<p class="lead">${esc(text)}</p>`;
 }
 
-// An AI-designed night: the AI's note (citing its studies), then each of its reasons.
-function aiWordsHtml(run) {
-  const cited = run.note_refs || [];
-  const note = run.note ? `<p class="ai">${cited.length ? citedHtml(run.note, cited) : esc(run.note)}</p>` : "";
-  const list = (run.changes || []).map((c) => `<li>${esc(c.why || c.short)}${(c.refs || []).filter((r) => PUBMED.test(r.u))
-    .map((r) => ` ${refLink(r, `<span class="rf">${esc(r.t)}</span>`)}`).join("")}</li>`).join("");
-  const refs = cited.map((r, i) => (PUBMED.test(r.u) ? refLink(r, `${i + 1} ${esc(r.t)}`) : "")).filter(Boolean);
-  return note + (list ? `<ul class="ch aich">${list}</ul>` : "") + (refs.length ? `<p class="refs">${refs.join(" · ")}</p>` : "");
+// The sleeper's goal and how it is going: lately against before once there are two weeks of it, else last night
+// against the usual.
+const TARGET = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/></g><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>';
+const GOALS = ["asleep", "deep", "awake", "mornings"];
+function goalHtml(run) {
+  const g = run.goal;
+  if (!g || !GOALS.includes(g.goal)) return "";
+  const usual = num(g.usual), lately = num(g.lately), last = num(g.last);
+  const line = lately !== null
+    ? [t(`lately_${g.goal}`, { n: lately }), usual !== null && t("goal_was", { n: usual })]
+    : last !== null ? [t(`last_${g.goal}`, { n: last }), usual !== null && t("goal_usually", { n: usual })]
+      : usual !== null ? [t(`usual_${g.goal}`, { n: usual })] : [];
+  return `<div class="goal">${TARGET}<div><b>${esc(t(`goal_${g.goal}`))}</b>${line.length
+    ? `<span>${esc(line.filter(Boolean).join(" · "))}</span>` : ""}</div></div>`;
 }
 
-function planWordsHtml(run, { notePending } = {}) {
-  const changes = run.changes || [];
-  if (run.sick) {
-    // What the sick plan does tonight, why it is on and how it ends, in full; anything else (a lie-in) listed under it.
-    const c = sickChange(run), rest = changes.filter((x) => x !== c);
-    return (c ? `<p class="ai">${esc(c.why || c.short)}</p>` : "")
-      + (rest.length ? `<ul class="ch">${rest.map((x) => `<li>${esc(x.short || x.why)}</li>`).join("")}</ul>` : "");
-  }
-  const seen = new Set();
-  const refs = changes.flatMap((c) => c.refs || []).filter((r) => r && PUBMED.test(r.u) && !seen.has(r.u) && seen.add(r.u));
-  const foot = refs.length ? `<p class="refs">${refs.map((r) => refLink(r, esc(r.t))).join("; ")}</p>` : "";
-  const cited = run.note_refs || [];
-  if (run.note && cited.length) {
-    const list = cited.map((r, i) => (PUBMED.test(r.u) ? refLink(r, `${i + 1} ${esc(r.t)}`) : "")).filter(Boolean);
-    return `<p class="ai">${citedHtml(run.note, cited)}</p>` + (list.length ? `<p class="refs">${list.join(" · ")}</p>` : "");
-  }
-  if (run.note) return `<p class="ai">${esc(run.note)}</p>` + (changes.length ? foot : "");
-  if (notePending) return `<p class="ai wait">${esc(t("writing"))}</p>`;
-  return changes.length
-    ? `<ul class="ch">${changes.map((c) => `<li>${esc(c.short || c.why)}</li>`).join("")}</ul>` + foot
-    : `<p class="muted">${esc(t(`${run.program_source === "recommended" ? "rec" : "normal"}_${run.plan_used ? "tonight" : "no_plan"}`))}</p>`;
+// Behind "Why": each reason with its studies, then tonight's steps. Nothing is said about what stays as it was.
+function whyHtml(run, unit, lang, current) {
+  const rf = (refs) => (refs || []).filter((r) => r && PUBMED.test(r.u)).map((r) => ` ${refLink(r, `<span class="rf">${esc(r.t)}</span>`)}`).join("");
+  const list = (run.changes || []).map((c) => `<li>${esc(c.why || c.short)}${rf(c.refs)}</li>`);
+  if ((run.basis || []).length) list.push(`<li>${esc(t("rec_basis"))}${rf(run.basis)}</li>`);
+  const rows = stepsHtml(run, unit, lang, current);
+  return `<details class="more"><summary>${esc(t(list.length ? "why" : "tonights_steps"))}</summary>
+    ${list.length ? `<ul class="ch">${list.join("")}</ul><div class="cap2">${esc(t("tonights_steps"))}</div>` : ""}<table>${rows}</table></details>`;
+}
+
+// The words under the chart, the same in the pop-up, the card and the bed's controls.
+const wordsHtml = (d, lang, current = -1) =>
+  leadHtml(d.run, notePending(d)) + goalHtml(d.run) + whyHtml(d.run, d.unit, lang, current);
+// Written only when they changed, and "Why" stays open if it was.
+function putWords(el, html) {
+  if (el.__words === html) return;
+  const open = !!el.querySelector("details.more[open]");
+  el.__words = html;
+  el.innerHTML = html;
+  if (open) el.querySelector("details.more").open = true;
 }
 
 // Tonight's steps: label, start, temperature and fan, with the difference from normal.
@@ -333,10 +342,11 @@ const STYLE = `
   .sh-cool { fill: var(--state-climate-cool-color, #2b9af9); opacity: .2; }
   .nend { fill: var(--secondary-text-color); }
   .nowl { stroke: var(--primary-color); stroke-width: 1.5; }
-  ul.ch { margin: 8px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.4; }
-  ul.ch li { margin-bottom: 4px; }
-  .muted { color: var(--secondary-text-color); font-size: 13px; margin: 8px 0 0; }
-  .ai { font-size: 15px; line-height: 1.45; margin: 10px 0 0; }
+  .lead { font-size: 15px; line-height: 1.45; margin: 12px 0 0; text-wrap: pretty; }
+  .goal { display: flex; align-items: flex-start; gap: 10px; margin: 12px 0 0; }
+  .goal svg { flex: none; margin-top: 1px; color: color-mix(in srgb, #c99a2e 80%, var(--primary-text-color)); }
+  .goal b { display: block; font-size: 14px; font-weight: 600; line-height: 20px; }
+  .goal span { display: block; font-size: 13px; line-height: 18px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
   /* The AI badge: polished gold with a slow sweep of light (still with reduced motion). */
   .aib { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 3px; margin-left: 8px;
          padding: 2px 8px 2px 6px; border-radius: 999px; vertical-align: 2px; color: #3b2a05; font-size: 11px;
@@ -362,18 +372,22 @@ const STYLE = `
   @keyframes sc-ai-shine { 60%, 100% { transform: translateX(130%); } }
   @keyframes sc-ai-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .aib, .aib::after, .aib svg { animation: none; } .aib::after { display: none; } }
-  .aich li { margin: 4px 0; }
-  .aich .rf { font-size: 11px; }
-  .aich a { color: var(--secondary-text-color); }
-  .aifb { margin: 8px 0 0; font-size: 13px; }
-  .ai.wait { color: var(--secondary-text-color); animation: sc-pulse 1.4s ease-in-out infinite; }
+  .lead.wait { color: var(--secondary-text-color); animation: sc-pulse 1.4s ease-in-out infinite; }
   @keyframes sc-pulse { 50% { opacity: .45; } }
-  .refs { font-size: 11px; line-height: 1.4; color: var(--secondary-text-color); margin: 6px 0 0; }
-  .refs a { color: inherit; }
-  .ai sup { font-size: 9px; line-height: 0; margin-left: 1px; }
-  .ai sup a { color: var(--secondary-text-color); text-decoration: none; }
-  details { margin-top: 8px; font-size: 13px; }
-  summary { cursor: pointer; color: var(--secondary-text-color); }
+  /* "Why ›": everything else there is to say, a tap away. The caret turns over when it is open. */
+  details { margin-top: 6px; font-size: 13px; }
+  summary { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px 8px 0; cursor: pointer; list-style: none;
+            color: var(--secondary-text-color); -webkit-tap-highlight-color: transparent; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; width: 6px; height: 6px; margin-top: -1px; border: solid currentColor; border-width: 1.5px 1.5px 0 0;
+                   transform: rotate(45deg); transition: transform .2s; }
+  details[open] > summary::after { transform: rotate(135deg); margin-top: -4px; }
+  @media (prefers-reduced-motion: reduce) { summary::after { transition: none; } }
+  ul.ch { margin: 2px 0 0; padding: 0; list-style: none; line-height: 1.45; }
+  ul.ch li { margin-bottom: 8px; }
+  .rf { font-size: 11px; }
+  ul.ch a { color: var(--secondary-text-color); white-space: nowrap; }
+  .cap2 { margin: 12px 0 0; color: var(--secondary-text-color); font-size: 12px; }
   table { width: 100%; border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums; }
   td { padding: 4px 0; border-bottom: 1px solid var(--divider-color); }
   td.r { text-align: right; }
@@ -594,8 +608,7 @@ class SleepClimateCard extends HTMLElement {
                     -webkit-tap-highlight-color: transparent; }
       button.aibw:active .mode { transform: scale(.95); }
       .why { margin: 10px 0 2px; animation: sc-why .25s ease-out; }
-      .why .ai { font-size: 14px; margin-top: 0; }
-      .why ul.ch { font-size: 13px; }
+      .why .lead { font-size: 14px; margin-top: 0; }
       @keyframes sc-why { from { opacity: 0; transform: translateY(-4px); } }` : "";
     // Inside the controls sheet the sheet is the card: a plain block, so no dashboard theme draws a card in it.
     const tag = c.embedded ? "div" : "ha-card";
@@ -611,7 +624,6 @@ class SleepClimateCard extends HTMLElement {
           <span class="kw"><i class="k3"></i>${t("warmer")}</span><span class="kc"><i class="k4"></i>${t("cooler")}</span></div>
         <div class="chart"></div>
         <div class="words"></div>
-        <details class="steps"><summary>${t("steps")}</summary><table></table></details>
         </div>
         <div class="ctl-wrap" ${c.controls === false ? "hidden" : ""}>
           <div class="tline" hidden><div class="bar"></div><div class="cap"></div></div>
@@ -672,19 +684,19 @@ class SleepClimateCard extends HTMLElement {
     $(".k1t").textContent = run.ai ? (d.running ? t("ai_tonight") : t("ai_if_started_now"))
       : d.running ? t("tonight") : t("if_started_now");
     $(".aibw").innerHTML = modePill(run);
-    // In the sheet: the badge opens tonight's note (the AI's, with its studies, or the plan's reasons).
+    // In the sheet: the badge opens why tonight is as it is.
     const why = $(".why");
     const open = !!this._config.embedded && !!this._whyOpen;
-    if (open) why.innerHTML = wordsHtml(run, { notePending: notePending(d) });
+    const cur = this._current();
+    const words = wordsHtml(d, this._lang(), cur ? cur.i : -1);
+    if (open) putWords(why, words);
     why.hidden = !open;
     $(".aibw").setAttribute("aria-expanded", String(open));
     this._drawChart();
-    $(".words").innerHTML = wordsHtml(run, { notePending: notePending(d) });
+    putWords($(".words"), words);
     // While the AI note is on its way, look again shortly (its arrival also updates the phase sensor).
     clearTimeout(this._noteTimer);
     if (notePending(d)) this._noteTimer = setTimeout(() => { this._key = null; this._maybeFetch(); }, 3000);
-    const cur = this._current();
-    $(".steps table").innerHTML = stepsHtml(run, d.unit, this._lang(), cur ? cur.i : -1);
     this._draw();
   }
 
@@ -1090,10 +1102,10 @@ function openPopup(h, d) {
       <div class="sub">${esc(wakeText(d.run, lang))}</div>
       <div class="key"><span><i class="k1"></i>${d.run.ai ? t("ai_tonight") : t("tonight")}</span>${d.run.plan_used ? `<span><i class="k2"></i>${esc(normalName(d.run))}</span>` : ""}</div>
       ${chartSvg(d.run, { height: 130, lang, now: true })}
-      <div class="words">${wordsHtml(d.run, { notePending: notePending(d) })}</div>
-      <details class="steps"><summary>${t("tonights_steps")}</summary><table>${stepsHtml(d.run, d.unit, lang)}</table></details>
+      <div class="words"></div>
       <button class="ok">${t("ok")}</button>
     </div></div>`;
+  putWords(root.querySelector(".words"), wordsHtml(d, lang));
   const close = () => { clearInterval(poll); host.remove(); };
   root.querySelector(".ok").addEventListener("click", close);
   root.querySelector(".back").addEventListener("click", (e) => { if (e.target.classList.contains("back")) close(); });
@@ -1104,7 +1116,7 @@ function openPopup(h, d) {
     if (!host.isConnected || !notePending(data)) { clearInterval(poll); return; }
     try { data = await hassNow().callWS({ type: "sleep_climate/card", entity_id: d.entities.night_program }); } catch (e) { return; }
     if (data.run.started !== d.run.started) { clearInterval(poll); return; }
-    root.querySelector(".words").innerHTML = wordsHtml(data.run, { notePending: notePending(data) });
+    putWords(root.querySelector(".words"), wordsHtml(data, lang));
   }, 2000);
   document.body.appendChild(host);
 }

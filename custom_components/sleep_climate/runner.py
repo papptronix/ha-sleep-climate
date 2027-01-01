@@ -30,6 +30,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_AI_TASK,
+    CONF_GOAL,
     CONF_LENGTH,
     CONF_MORNINGS,
     CONF_MY_PROGRAM,
@@ -47,8 +48,8 @@ from .const import (
 from .coordinator import PlanCoordinator
 from .devices import ClimateBed
 from .studies import StudyLibrary
-from .engine import learn, planner, program, sick as sick_plan
-from .engine.studies import cite
+from .engine import learn, planner, program, sick as sick_plan, words
+from .engine.studies import pmid
 from .summary import WAIT, prompt, text_of
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,10 +81,9 @@ def lie_in_change(now: dt.datetime, end: dt.datetime, wake: dt.datetime | None) 
     before = (f"{max(1, round(program.minutes_between(now, wake)))} min before your {_ampm(wake)} wake-up"
               if wake else "just before your wake-up")
     return {"key": "lie_in", "steps": [], "temp": 0, "fan": 0, "minutes": 0, "topics": [], "refs": [],
-            "short": f"A lie-in: started {before}, so your usual {length} in bed, until {_ampm(end)}",
-            "why": (f"Started at {_ampm(now)}, {before}: too little time for a night, so your program runs over your "
-                    f"usual {length} in bed instead, until {_ampm(end)}. Tap the tile again to end it sooner."),
-            "science": ""}
+            "short": f"A lie-in: your usual {length} in bed, until {_ampm(end)}",
+            "why": f"Started {before}, so the program runs your usual {length} in bed, until {_ampm(end)}.",
+            "science": "", "cause": ("how", f"a lie-in: your usual {length} in bed")}
 
 
 class NightRunner:
@@ -192,7 +192,7 @@ class NightRunner:
         # (A plan made while the sick plan was still on isn't tonight's once it is off.)
         usable = fresh and not (plan.get("facts") or {}).get("sick")
         ai = ai_fallback = None
-        found: list[dict[str, Any]] = []
+        basis: list[dict[str, Any]] = []
         if sick:
             # The sick plan: the sleeper's own program changed for a night with a fever (engine/sick.py), instead of
             # the nightly rules and the AI's night. Made from the program itself, so it needs no fresh Oura data.
@@ -221,16 +221,18 @@ class NightRunner:
                 changes.append(dict(ch, short=ch["short"].replace("{time}", tm), why=ch["why"].replace("{time}", tm)))
             # Tonight's studies (studies.py): the few that fit tonight's changes, for the note and each change's
             # footnote.
-            if ai:  # the AI picked and cited its own studies
-                found = ai.get("studies") or []
-            else:
+            if not ai and (changes or source == "recommended"):  # (the AI named its own)
                 # The recommended program: also a study for each part of its shape (falling asleep, the deep-sleep
-                # hours, waking), so the note can say why it is shaped as it is.
+                # hours, waking): why it is shaped as it is.
                 shape = ([{"topics": [t], "why": "", "science": "", "short": ""} for t in ("ease", "early", "wake")]
                          if source == "recommended" else [])
                 found, numbers = self._studies().pick(self.entry.entry_id, changes + shape, now.date())
-                changes = [dict(c, refs=[{"t": found[n - 1]["t"], "u": found[n - 1]["u"]} for n in nums]
-                                or c.get("refs") or [])
+
+                def refs(nums: list[int]) -> list[dict[str, str]]:
+                    return [{"t": found[n - 1]["t"], "u": found[n - 1]["u"]} for n in nums]
+
+                basis = refs(list(dict.fromkeys(n for nums in numbers[len(changes):] for n in nums))) if shape else []
+                changes = [dict(c, refs=refs(nums) or c.get("refs") or [])
                            for c, nums in zip(changes, numbers[:len(changes)], strict=True)]
         if kind == "lie_in":
             summary += f" · lie-in until {_ampm(end)}"
@@ -239,6 +241,7 @@ class NightRunner:
             changes.append(said or lie_in_change(now, end, program.morning_end(mornings, now, length, ahead_min=0)[0]))
         elif abs(program.minutes_between(normal_end, end)) > 1:
             summary += f" · until {_ampm(end)}"
+        shown = {r["u"]: r for r in [r for c in changes for r in c.get("refs") or []] + basis}
         return {
             "started": start.isoformat(),
             "end": end.isoformat(),
@@ -253,13 +256,17 @@ class NightRunner:
             "ai_designed": ai.get("computed") if ai else None,
             "schedule": program.schedule(steps, start, end),
             "normal_schedule": program.schedule(normal, start, normal_end),
+            "why": words.lead(changes),  # the one line on why tonight is as it is; the rest is in `changes`
             "changes": changes,
+            "basis": basis,  # the studies the recommended program's shape is built on
+            # What matters most to the sleeper, and how it is going (not on a sick night: it isn't leaned anywhere).
+            "goal": (None if sick or not o.get(CONF_GOAL) else
+                     (plan.get("facts") or {}).get("goal") if fresh else {"goal": o[CONF_GOAL]}),
             "index": None,
             "sent": None,  # the last step the bed really got
             "started_by": None,
-            "studies": found,
             "note": ai.get("note") if ai else None,  # the AI wrote it with the design
-            "note_refs": (ai.get("note_refs") or []) if ai else [],
+            "note_refs": list(shown.values()),  # every study shown with tonight's reasons
             "note_pending": False,
         }
 
@@ -285,8 +292,8 @@ class NightRunner:
         self._gen += 1
         self.run["started_by"] = context.user_id if context else None
         self.run["note_pending"] = self._wants_note(self.run)
-        if self.run.get("ai") and self.run.get("note_refs"):  # the AI night's cited studies: others get a turn later
-            await self._studies().async_cited(self.entry.entry_id, [r["id"] for r in self.run["note_refs"]], now.date())
+        if self.run["note_refs"]:  # shown tonight: the library's other studies get their turn in the coming weeks
+            await self._studies().async_cited(self.entry.entry_id, [pmid(r) for r in self.run["note_refs"]], now.date())
         await self._store.async_save(self.run)
         self.hass.bus.async_fire(
             EVENT_STARTED,
@@ -331,7 +338,7 @@ class NightRunner:
 
     async def _write_note(self, ai_entity: str, started: str, gen: int) -> None:
         """The AI's sentence on tonight (optional): written in the background, never holding up the bed."""
-        text, refs = "", []
+        text = None
         try:
             async with asyncio.timeout(WAIT.total_seconds()):
                 response = await self.hass.services.async_call(
@@ -340,28 +347,26 @@ class NightRunner:
                      "instructions": prompt(self.entry.title, self.run, self.hass.config.units.temperature_unit,
                                             self.hass.config.language)},
                     blocking=True, return_response=True)
-            text, refs = cite(text_of(response), self.run.get("studies") or [])
+            text = text_of(response)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - the note is optional: the card shows the plan's own lines instead
             _LOGGER.warning("%s: the AI note couldn't be written", self.entry.title, exc_info=True)
+        # (Nothing, or more than one line: the plan's own line stands.)
         if not self.run or self.run["started"] != started or gen != self._gen:
             return  # that run is over (or another one started, or it was planned again)
-        self.run["note"] = text or None
-        self.run["note_refs"] = refs if text else []
+        self.run["note"] = text
         self.run["note_pending"] = False
         await self._store.async_save(self.run)
-        # Cited tonight: these give the library's other studies their turn in the coming weeks.
-        shown = [r["id"] for r in refs] if text else [s["id"] for s in self.run.get("studies") or []]
-        await self._studies().async_cited(self.entry.entry_id, shown, dt_util.parse_datetime(started).date())
         if text:
             self.hass.bus.async_fire(EVENT_NOTE, {"entry_id": self.entry.entry_id, "name": self.entry.title,
-                                                  "started": started, "text": text, "refs": refs})
+                                                  "started": started, "text": text, "refs": self.run.get("note_refs") or []})
         self._notify()
 
     async def _remember(self, run: dict[str, Any], reason: str) -> None:
         self.last = {"started": run["started"], "ended": dt_util.now().isoformat(timespec="seconds"), "reason": reason,
-                     "summary": run["summary"], "note": run.get("note"), "note_refs": run.get("note_refs") or [],
+                     "summary": run["summary"], "note": run.get("note") or run.get("why"),
+                     "note_refs": run.get("note_refs") or [],
                      "plan_used": run.get("plan_used"), "sick": bool(run.get("sick"))}
         await self._last_store.async_save(self.last)
 
@@ -397,6 +402,9 @@ class NightRunner:
                                                       "reason": "switched off by hand", "started": saved["started"]})
             return
         saved["note_pending"] = False
+        if "why" not in saved:  # started by a version whose notes were longer
+            first = (saved.get("changes") or [{}])[0].get("short")
+            saved.update(note=words.brief(saved.get("note")), why=first and first.rstrip(".") + ".")
         # The step that was running had been sent: it isn't sent again (the sleeper's changes since would be lost).
         saved.setdefault("sent", saved.get("index"))
         self.run = saved

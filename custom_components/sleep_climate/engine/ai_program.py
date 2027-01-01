@@ -4,7 +4,8 @@ study library, and says why.
 
 The sleeper's own program is the comfort baseline: it is what they chose to sleep in. The AI starts from it, changes
 a phase only for a reason in the data, and stays within 6 °F (3.5 °C) of it in every phase. (Left free, its nights
-drifted 5 to 15 °F from what the sleeper set by hand every evening.) It is told which signals carry over to the next
+drifted 5 to 15 °F from what the sleeper set by hand every evening.) Their goal, if they picked one (engine/goal.py), is
+what it leans the night toward. It is told which signals carry over to the next
 night and which don't, and where the sleeper keeps turning a phase back by hand (as a limit on that phase: "ease not
 cooler than 90"; not the nights or what they set). Fever-like nights (engine/sick.py) are left out of what it is
 sent: they say nothing about an ordinary night.
@@ -15,7 +16,8 @@ refused, not squeezed into the range); each phase within 6 °F of the sleeper's 
 the way the sleeper keeps undoing by hand; night fan speeds inside the night fan range; each phase's length inside a
 sane range, the wake step as long as the sleeper's own (a "best" wake-up is timed for it). When a phase had to be
 kept where the sleeper keeps putting it, the AI's own words may no longer fit the night: its note is dropped, its
-reasons for those phases too, and the title and a line say what runs instead. A design that is the sleeper's own
+reasons for those phases too, and the title and a line say what runs instead. `tidy` keeps its words few: a note of one
+sentence (engine/words.py), and no reason for what didn't change. A design that is the sleeper's own
 program, step for step, is titled as that (the AI's title would read as a change). An answer that can't be
 used raises ValueError, and the night falls back to the sleeper's own program (runner.py). The wake-up time is not
 the AI's: the night still ends at the morning's wake-up from the Mornings settings.
@@ -28,8 +30,9 @@ import math
 import re
 from typing import Any
 
-from . import planner, program
-from .studies import cite, prompt_lines
+from . import planner, program, words
+from .goal import AI_GOALS
+from .studies import prompt_lines
 
 NIGHTS = 14          # recent nights shown night by night
 BASELINE = 60        # nights for the usual values
@@ -52,8 +55,8 @@ sleep research. The night has six phases, in this order:
 - wake: a short burst at the wake-up time, then the bed turns off
 
 The program {name} set themselves is what they find comfortable. Start from it: {normal}
-Change a phase only for a reason their nights show, and keep every phase within {band}{unit} of theirs. A night \
-that needs no change is their program as it is.
+Change a phase only for a reason their nights show{or_goal}, and keep every phase within {band}{unit} of theirs. A night \
+that needs no change is their program as it is.{goal}
 
 Limits (stay inside them): temperature {tmin}-{tmax}{unit}{fanlimits}; minutes: warmup 0-30, ease 0-120, early \
 60-300, prewake 0-90; the wake step keeps their {wake_min} minutes.{keep}
@@ -77,11 +80,13 @@ temperature) and what the studies found. Answer with JSON only, no other text:
 {{"summary": "<what tonight is in 2 to 4 words, like Cooler deep sleep>",
  "steps": {{"warmup": {{"temp": <number>, "fan": {fanv}, "minutes": <whole number>}}, "ease": {{...}}, \
 "early": {{...}}, "late": {{"temp": <number>, "fan": {fanv}}}, "prewake": {{...}}, "wake": {{...}}}},
- "reasons": [{{"steps": ["<phase>", ...], "short": "<at most 12 words>", "why": "<one or two plain sentences, from \
-their data>", "cite": [<study numbers>]}}],
- "note": "<one or two short sentences (45 words at most) to {name} ("you") on tonight's design and why, citing \
-studies like [2]>"}}
-Two to four reasons. Temperatures in {unit}. Write the words in this language: {language}."""
+ "note": "<one sentence of at most 15 words to {name} ("you"): why tonight is as it is, like You ran warm and woke a \
+lot last night.>",
+ "reasons": [{{"steps": ["<phase>", ...], "short": "<at most 6 words>", "why": "<one sentence of at most 18 words: what \
+their nights show, with the number, and what you changed for it>", "cite": [<study numbers>]}}]}}
+The note stands under a chart of the night: say only the cause, not what the chart shows, no study numbers. One to three \
+reasons, one for each phase or group of phases you changed, none for what stays as it was. Each reason must add \
+something to the note. Plain words, no jargon. Temperatures in {unit}. Write the words in this language: {language}."""
 
 
 def limits(profile: dict[str, Any]) -> tuple[float, float]:
@@ -156,8 +161,12 @@ def prompt(name: str, nights: list[dict[str, Any]], readiness: dict[str, dict[st
                       ("latency", "total", "deep", "rem", "awake", "late_awake", "hrv", "lowest_hr")) if base else "-"
     hyp = "\n".join(f"{n['day']} from {_clock(n['start'])}: {n['phases']}" for n in well[-HYPNOGRAMS:] if n.get("phases"))
     tmin, tmax = limits(profile)
+    goal = AI_GOALS.get(profile.get("goal") or "")
     return PROMPT.format(
         name=name, device=device, unit=unit, language=language,
+        or_goal=" or their goal asks for" if goal else "",
+        goal=(f"\n\nWhat matters most to {name}: to {goal}. Lean the night toward it, a little, where their nights don't speak "
+              "against it; don't trade the rest of the night for it.") if goal else "",
         tmin=f"{tmin:g}", tmax=f"{tmax:g}", band=f"{program.delta_f_to_unit(planner.MAX_SHIFT_F, unit):g}",
         fanlimits=(f"; fan {profile['fan_min']}-{profile['fan_max']}% during the night (warmup and wake may go up "
                    "to 100%)") if has_fan else "; this bed has no fan",
@@ -262,7 +271,7 @@ def parse(text: str, profile: dict[str, Any], studies: list[dict[str, Any]]) -> 
         })
         if len(changes) == 4:
             break
-    note, refs = cite(str(data.get("note") or "").strip()[:600], studies)
+    note = str(data.get("note") or "")
     summary = str(data.get("summary") or "AI-designed night")[:60]
     if held:
         # A phase was kept where the sleeper keeps putting it by hand, so the AI's own words may describe a night
@@ -273,13 +282,23 @@ def parse(text: str, profile: dict[str, Any], studies: list[dict[str, Any]]) -> 
         changes.extend(planner.held_change(key, text) for key, text in held)
         parts = [f"{s['label'].lower()} {s['temp'] - s['normal_temp']:+g}°" for s in steps if s["temp"] != s["normal_temp"]]
         summary = (", ".join(parts) or AS_IT_IS)[:60]
-        note, refs = "", []
+        note = ""
     elif all((s["temp"], s["fan"], s["minutes"]) == (s["normal_temp"], s["normal_fan"], s["normal_minutes"])
              for s in steps):
         # The AI kept the sleeper's program: its own title ("Warmer start, steady night") would read as a change.
         summary = AS_IT_IS
-    return {"steps": steps, "changes": changes, "summary": summary, "note": note or None,
-            "note_refs": refs if note else []}
+    return tidy({"steps": steps, "changes": changes, "summary": summary, "note": note})
+
+
+def tidy(night: dict[str, Any]) -> dict[str, Any]:
+    """The AI's words, kept few (also those of a night designed by an earlier version): the note as one sentence (None
+    where it isn't one: its first reason's few words are said then), and no reason that is only about phases left as
+    they were."""
+    moved = {s["key"] for s in night["steps"]
+             if (s["temp"], s.get("fan"), s.get("minutes")) != (s.get("normal_temp"), s.get("normal_fan"), s.get("normal_minutes"))}
+    changes = [{"cause": ("ai", c["short"].strip(" .")), **c} for c in night["changes"]
+               if c.get("key") == "comfort" or not c.get("steps") or moved & set(c["steps"])]
+    return {**night, "changes": changes, "note": words.brief(night.get("note"))}
 
 
 def study_asks() -> list[dict[str, Any]]:

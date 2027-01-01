@@ -179,27 +179,27 @@ def change(decision: dict[str, Any], done: dict[str, Any]) -> dict[str, Any]:
     decision: {"signs": signs()}; done: night()'s second result."""
     parts, short = [], []
     if done["cooler"]:
-        parts.append(f"the deep-sleep hours and the late night run {done['cooler']:g}° cooler"
-                     + (" with more air" if done["air"] else ""))
+        parts.append(f"{done['cooler']:g}° cooler" + (" with more air" if done["air"] else ""))
         short.append(f"night −{done['cooler']:g}°" + (", more air" if done["air"] else ""))
     elif done["air"]:
-        parts.append("the deep-sleep hours and the late night get more air")
+        parts.append("more air")
         short.append("more air")
     if done["warmup"]:
-        parts.append(f"the warm start lasts {done['warmup']} minutes, for chills")
+        parts.append(f"a warm start of {done['warmup']} min for chills")
         short.append("longer warm start")
     if done["burst"]:
-        parts.append("there is no burst at wake-up, so the bed won't wake you if you sleep on")
+        parts.append("no burst at wake-up")
         short.append("no wake-up burst")
     found = signs_text(decision.get("signs"))
-    why = ("The sick plan is on because your ring showed a fever-like night" + (f" ({found} over your usual)" if found else "")
-           + ": " + ("; ".join(parts) or "your program runs as it is") + ". It ends by itself after a normal night. "
-           "To go back sooner, tap “Use my regular plan” in the bed's controls.")
+    ran = f"Last night: {found} over your usual. " if found else ""
+    does = ", ".join(parts) or "your program as it is"
+    why = (f"{ran}So tonight: {does}. It ends by itself after a normal night, or with “Use my regular plan” in the bed's "
+           "controls.")
     steps = (["early", "late"] if done["cooler"] or done["air"] else []) + (["warmup"] if done["warmup"] else []) \
         + (["wake"] if done["burst"] else [])
     return {"key": "sick", "steps": steps, "temp": -done["cooler"], "fan": done["air"], "minutes": 0, "why": why,
             "science": "", "short": "Sick plan: " + (", ".join(short) or "your program as it is"), "refs": [],
-            "topics": []}
+            "topics": [], "cause": ("is", "your ring showed a fever-like night")}
 
 
 def summary(steps: list[dict[str, Any]]) -> str:

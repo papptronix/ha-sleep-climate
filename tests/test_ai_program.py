@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import async_mock_service
 
-from custom_components.sleep_climate.engine import ai_program, program
+from custom_components.sleep_climate.engine import ai_program, program, words
 
 from .test_init import entry, switch_id  # noqa: F401 - the fixture
 
@@ -50,7 +50,7 @@ def test_parse_keeps_a_good_design_inside_the_limits() -> None:
     assert by["late"]["minutes"] is None and by["early"]["normal_temp"] == 80
     assert night["summary"] == "Cooler deep sleep, warmer late"
     assert [r["t"] for r in night["changes"][1]["refs"]] == ["Tassi & Muzet 2000"]  # [9] isn't a study
-    assert night["note"].endswith("[2].") and [r["id"] for r in night["note_refs"]] == ["1", "2"]
+    assert night["note"] == "Your late nights were restless, so the bed stays warmer then, and wakes you gently."
 
 
 def test_bed_offline_limits_come_from_the_program() -> None:
@@ -159,7 +159,7 @@ def test_a_phase_kept_as_the_sleeper_has_it_is_said_instead_of_the_ais_words() -
     assert by["ease"]["temp"] == 90 and by["late"]["temp"] == 84
     assert [c["short"] for c in night["changes"]] == [
         "Warmer late night", "Your HRV is steady", "Ease down not cooler than 90°: you turned it up on recent nights"]
-    assert night["note"] is None and night["note_refs"] == []
+    assert night["note"] is None and words.lead(night["changes"]) == "Warmer late night."
     assert night["summary"].startswith("warm-up +2°, deep-sleep hours -2°, late night +4°")
     # Nothing kept: the AI's own words stand.
     night = ai_program.parse(json.dumps(a), PROFILE, STUDIES)
@@ -172,10 +172,10 @@ def test_a_phase_kept_as_the_sleeper_has_it_is_said_instead_of_the_ais_words() -
     assert night["summary"] == "your program as it is" and len(night["changes"]) == 4
     assert all(c["key"] == "comfort" for c in night["changes"])
     # The AI itself keeps their program: its own title would read as a change, so the title says what runs. Its note
-    # and reasons (why it kept the program) stay.
+    # stays; what didn't change has no reason.
     same = {s["key"]: {"temp": s["temp"], "fan": s["fan"], "minutes": s["minutes"]} for s in PROFILE["normal"]}
     night = ai_program.parse(answer(steps=same, summary="Warmer start, steady night"), PROFILE, STUDIES)
-    assert night["summary"] == "your program as it is" and night["note"] and len(night["changes"]) == 2
+    assert night["summary"] == "your program as it is" and night["note"] and night["changes"] == []
     same["early"]["minutes"] += 15  # one phase longer: a design of its own, under its own title
     night = ai_program.parse(answer(steps=same, summary="Longer deep sleep"), PROFILE, STUDIES)
     assert night["summary"] == "Longer deep sleep"
@@ -219,7 +219,12 @@ async def test_ai_designs_the_night(hass: HomeAssistant, entry, hass_ws_client) 
     from custom_components.sleep_climate.const import DOMAIN
 
     cited = hass.data[DOMAIN]["studies"].data["cited"][entry.entry_id]
-    assert run["note_refs"] and set(cited) == {r["id"] for r in run["note_refs"]}
+    assert len(run["note_refs"]) == 2 and set(cited) == {r["u"].split("/")[-2] for r in run["note_refs"]}
+    # An old design's long note is no single line: its first reason's few words are said instead.
+    entry.runtime_data.coordinator.ai["note"] = "Your nights " + "were long and restless and " * 8 + "warm."
+    from homeassistant.util import dt as dt_util
+    again = entry.runtime_data.runner.preview(dt_util.now())
+    assert again["note"] is None and again["why"] == "Warmer late night."
 
 
 async def test_ai_failure_runs_the_normal_program(hass: HomeAssistant, entry) -> None:  # noqa: F811

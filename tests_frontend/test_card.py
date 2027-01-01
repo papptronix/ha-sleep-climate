@@ -41,7 +41,7 @@ def card_data(**run_extra) -> dict:
     run = {"started": start.isoformat(), "end": end.isoformat(), "kind": "weekday", "summary": "late night +2°",
            "plan_used": True, "schedule": program.schedule(tonight, start, end),
            "normal_schedule": program.schedule(normal, start, end), "started_by": "u1", "note": None,
-           "note_pending": False,
+           "note_pending": False, "why": "You were restless late last night.", "basis": [], "goal": None, "note_refs": [],
            "changes": [{"short": "Late night +2°: restless late last night",
                         "refs": [{"t": "Haskell 1981", "u": "https://pubmed.ncbi.nlm.nih.gov/6165549/"}]}]}
     run.update(run_extra)
@@ -84,6 +84,14 @@ def setup(page, **opts):
 
 
 SHEET = "document.querySelector('.sleep-climate-pop')"
+POP = f"{SHEET}.shadowRoot"
+RAYMANN = {"t": "Raymann et al. 2008", "u": "https://pubmed.ncbi.nlm.nih.gov/18192289/"}
+
+
+def popup(page, **run_extra):
+    """The start pop-up of a program started just now."""
+    setup(page, data=card_data(started=(NOW - dt.timedelta(seconds=2)).isoformat(), **run_extra))
+    page.clock.run_for(1500)
 
 
 def in_sheet(page, js):
@@ -95,7 +103,10 @@ def test_card_renders(page):
     setup(page, card=True)
     page.clock.run_for(600)
     page.evaluate(f"{SHEET} && {SHEET}.remove()")
-    text = page.evaluate("__card.shadowRoot.querySelector('.words').innerText")
+    words = "__card.shadowRoot.querySelector('.words')"
+    assert page.evaluate(f"{words}.innerText.trim()") == "You were restless late last night.\n\nWhy"  # the rest is a tap away
+    page.evaluate(f"{words}.querySelector('summary').click()")
+    text = page.evaluate(f"{words}.innerText")
     assert "Late night +2°" in text and "Haskell 1981" in text
     assert page.evaluate("__card.shadowRoot.querySelectorAll('svg path.tonight').length") == 1
     assert page.evaluate("__card.shadowRoot.querySelector('.status').textContent").startswith("Deep-sleep hours stage · until ")
@@ -105,27 +116,72 @@ def test_popup_fills_in_the_note(page):
     just_now = (NOW - dt.timedelta(seconds=2)).isoformat()  # "Writing…" shows only right after a start
     setup(page, data=card_data(note_pending=True, started=just_now), noteLater=NOTE)
     page.clock.run_for(1500)
-    words = f"{SHEET}.shadowRoot.querySelector('.words').innerText"
+    words = f"{POP}.querySelector('.lead').innerText"
     assert page.evaluate(words) == "Writing tonight's summary…"
+    page.evaluate(f"{POP}.querySelector('details.more summary').click()")
     page.clock.run_for(4500)
-    assert NOTE in page.evaluate(words)
-    assert "Tonight's steps" in page.evaluate(f"{SHEET}.shadowRoot.querySelector('details').innerText")
+    assert page.evaluate(words) == NOTE
+    assert page.evaluate(f"{POP}.querySelector('details.more').open")  # opened before the note came: it stays open
+    assert "Tonight's steps" in page.evaluate(f"{POP}.querySelector('details').innerText")
     page.evaluate(f"{SHEET}.shadowRoot.querySelector('.ok').click()")
     page.clock.run_for(3000)
     assert not page.evaluate(f"!!{SHEET}")  # once per start
 
 
-def test_note_cites_studies(page):
-    refs = [{"id": "17899214", "t": "Tsuzuki et al. 2008", "u": "https://pubmed.ncbi.nlm.nih.gov/17899214/"},
-            {"id": "1", "t": "Not PubMed", "u": "https://example.com/x"}]
-    setup(page, card=True, data=card_data(note="Moving air cuts time awake [1]; <b>not bold</b> [2] [7].", note_refs=refs))
+def test_studies_are_behind_why(page):
+    """The one line has no studies (nor the numbers an older version's note had); each reason has its own, PubMed only."""
+    other = {"t": "Not PubMed", "u": "https://example.com/x"}
+    setup(page, card=True, data=card_data(note="Moving air cuts time awake [1]; <b>not bold</b> [2, 3].",
+                                          changes=[{"short": "x", "why": "<i>You</i> woke often.", "refs": [RAYMANN, other]}]))
     page.clock.run_for(600)
     page.evaluate(f"{SHEET} && {SHEET}.remove()")
     words = "__card.shadowRoot.querySelector('.words')"
-    assert page.evaluate(f"{words}.querySelector('.ai').innerText") == "Moving air cuts time awake1; <b>not bold</b>."
-    assert page.evaluate(f"[...{words}.querySelectorAll('.ai sup a')].map(a => a.href)") == [refs[0]["u"]]
-    assert page.evaluate(f"{words}.querySelector('.refs').innerText") == "1 Tsuzuki et al. 2008"  # only PubMed links
-    assert page.evaluate(f"{words}.querySelectorAll('b').length") == 0
+    assert page.evaluate(f"{words}.querySelector('.lead').innerText") == "Moving air cuts time awake; <b>not bold</b>."
+    assert page.evaluate(f"{words}.querySelector('li').textContent") == "<i>You</i> woke often. Raymann et al. 2008"
+    assert page.evaluate(f"[...{words}.querySelectorAll('a')].map(a => a.href)") == [RAYMANN["u"]]
+    assert page.evaluate(f"{words}.querySelectorAll('.lead b, li i').length") == 0
+
+
+@pytest.mark.parametrize(("goal", "name", "line"), [
+    ({"goal": "awake", "last": 62, "usual": 41}, "Fewer wake-ups", "62 min awake · usually 41"),
+    ({"goal": "asleep", "last": 12, "usual": None}, "Fall asleep faster", "12 min to fall asleep"),
+    ({"goal": "deep", "last": None, "usual": 62}, "Deeper sleep", "Usually 62 min deep sleep"),
+    ({"goal": "deep", "last": 70, "usual": 62, "lately": 0}, "Deeper sleep", "0 min deep sleep lately · was 62"),
+    ({"goal": "mornings", "last": None, "usual": 8, "lately": 11}, "Easier mornings", "11 of 14 mornings from light sleep · was 8"),
+    ({"goal": "awake", "last": None, "usual": None}, "Fewer wake-ups", None),
+])
+def test_goal_and_how_it_is_going(page, goal, name, line):
+    popup(page, goal=goal)
+    g = f"{POP}.querySelector('.goal')"
+    assert page.evaluate(f"{g}.querySelector('b').textContent") == name
+    assert page.evaluate(f"{g}.querySelector('span') && {g}.querySelector('span').textContent") == line
+    # Between the one line and "Why", and one row each on a phone.
+    kids = page.evaluate(f"[...{POP}.querySelector('.words').children].map(e => e.className)")
+    assert kids == ["lead", "goal", "more"]
+    assert page.evaluate(f"[...{g}.querySelectorAll('b, span')].every(e => e.offsetHeight < 24)")
+
+
+@pytest.mark.parametrize("goal", [None, {"goal": "<b>x</b>", "last": 1, "usual": 2}])
+def test_no_goal_no_line(page, goal):
+    popup(page, goal=goal)
+    assert not page.evaluate(f"!!{POP}.querySelector('.goal')")
+
+
+def test_a_night_with_nothing_to_explain(page):
+    """No reasons: nothing is called "Why", only tonight's steps are there to open."""
+    popup(page, changes=[], why=None, summary="Normal")
+    assert page.evaluate(f"{POP}.querySelector('.lead').innerText") == "Nothing in your nights calls for a change."
+    assert page.evaluate(f"{POP}.querySelector('summary').innerText") == "Tonight's steps"
+    page.evaluate(f"{POP}.querySelector('summary').click()")
+    assert page.evaluate(f"{POP}.querySelectorAll('.words table tr').length") == 6
+    assert page.evaluate(f"{POP}.querySelectorAll('.words li').length") == 0
+
+
+def test_the_recommended_programs_studies_are_behind_why(page):
+    popup(page, changes=[], why=None, program_source="recommended", basis=[RAYMANN])
+    assert page.evaluate(f"{POP}.querySelector('summary').innerText") == "Why"
+    assert page.evaluate(f"{POP}.querySelector('li').textContent") == \
+        "The recommended program is built from sleep research. Raymann et al. 2008"
 
 
 @pytest.mark.parametrize(("started_by", "popup", "people", "shown"), [
@@ -224,12 +280,10 @@ def test_translations_fall_back_to_english(page):
 
 def test_ai_night_badge_and_reasons(page):
     """The AI program option: the AI's night has a badge on the card and the pop-up, and its reasons are listed."""
-    refs = [{"id": "18192289", "t": "Raymann et al. 2008", "u": "https://pubmed.ncbi.nlm.nih.gov/18192289/"}]
-    changes = [{"short": "Warmer late night", "why": "You woke 4 times after 3 AM.", "refs": refs}]
+    changes = [{"short": "Warmer late night", "why": "You woke 4 times after 3 AM.", "refs": [RAYMANN]}]
     just_now = (NOW - dt.timedelta(seconds=2)).isoformat()  # the pop-up shows right after a start
     setup(page, card=True, data=card_data(ai=True, ai_mode=True, summary="AI: warmer late", started=just_now,
-                                          note="Your late nights were restless, so it stays warmer [1].",
-                                          note_refs=refs, changes=changes))
+                                          note="Your late nights were restless.", changes=changes))
     page.clock.run_for(1500)
     pop = f"{SHEET}.shadowRoot"
     label = page.evaluate(f"{pop}.querySelector('h2 .aib').getAttribute('aria-label')")
@@ -241,8 +295,10 @@ def test_ai_night_badge_and_reasons(page):
     page.evaluate(f"{SHEET}.remove()")
     root = "__card.shadowRoot"
     assert page.evaluate(f"!!{root}.querySelector('h2 .aib')")
+    assert page.evaluate(f"{root}.querySelector('.words .lead').innerText") == "Your late nights were restless."
+    page.evaluate(f"{root}.querySelector('.words summary').click()")
     words = page.evaluate(f"{root}.querySelector('.words').innerText")
-    assert "stays warmer" in words and "You woke 4 times after 3 AM." in words and "Raymann et al. 2008" in words
+    assert "You woke 4 times after 3 AM." in words and "Raymann et al. 2008" in words
     assert page.evaluate(f"getComputedStyle({root}.querySelector('.aib')).animationName").startswith("sc-ai-flow")
 
 
@@ -251,8 +307,8 @@ def test_ai_not_ready_says_why(page):
     page.clock.run_for(600)
     page.evaluate(f"{SHEET} && {SHEET}.remove()")
     assert not page.evaluate("!!__card.shadowRoot.querySelector('.aib')")
-    assert page.evaluate("__card.shadowRoot.querySelector('.aifb').innerText") == \
-        "AI biorhythm: still designing. Your biorhythm runs."
+    assert page.evaluate("__card.shadowRoot.querySelector('.lead').innerText") == "No AI night: still designing."
+    assert "Late night +2°" in page.evaluate("__card.shadowRoot.querySelector('.words details').textContent")  # the plan's reasons
 
 
 def test_times_are_the_houses(browser):
@@ -367,7 +423,7 @@ def test_sheet_swipes_down_to_close(page):
 
 def test_back_to_plan_shares_the_row_with_turn_off(page):
     _open_sheet(page)
-    assert in_sheet(page, "!s.querySelector('.more')")  # no "More" button
+    assert in_sheet(page, "!s.querySelector('button.more')")  # no "More" button
     in_sheet(page, "(s.querySelector('.plan').hidden = true, s.querySelector('.hold').hidden = true)")  # on plan: "Turn off" alone
     wide = in_sheet(page, "s.querySelector('.off').offsetWidth")
     in_sheet(page, "(s.querySelector('.plan').hidden = false, s.querySelector('.hold').hidden = false)")  # changed from the plan
@@ -523,10 +579,10 @@ def test_modes_are_one_segmented_pill(page):
 
 
 def test_sheet_badge_opens_tonights_note(page):
-    """Owner 2026-12-08: a quieter AI badge in the sheet; a tap shows tonight's note with its studies."""
-    refs = [{"id": "18192289", "t": "Raymann et al. 2008", "u": "https://pubmed.ncbi.nlm.nih.gov/18192289/"}]
+    """Owner 2026-12-08: a quieter AI badge in the sheet; a tap shows tonight's note, its reasons behind "Why"."""
     setup(page, states=states(on=True), data=card_data(ai=True, ai_mode=True, summary="AI: warmer late",
-                                                        note="It stays warmer late [1].", note_refs=refs))
+                                                        note="Your late nights were restless.",
+                                                        changes=[{"short": "x", "why": "You woke often.", "refs": [RAYMANN]}]))
     page.clock.run_for(600)
     page.evaluate(f"{SHEET} && {SHEET}.remove()")
     page.mouse.move(100, 40)
@@ -537,7 +593,10 @@ def test_sheet_badge_opens_tonights_note(page):
     assert in_sheet(page, "getComputedStyle(s.querySelector('.aib')).animationName") == "none"
     assert in_sheet(page, "s.querySelector('.why').hidden")
     in_sheet(page, "s.querySelector('button.aibw').click()")
-    assert "stays warmer" in in_sheet(page, "s.querySelector('.why').innerText")
+    assert in_sheet(page, "s.querySelector('.why .lead').innerText") == "Your late nights were restless."
+    in_sheet(page, "s.querySelector('.why summary').click()")
+    page.evaluate("document.querySelector('home-assistant').hass = Object.assign({}, document.querySelector('home-assistant').hass)")
+    page.clock.run_for(400)
     assert "Raymann et al. 2008" in in_sheet(page, "s.querySelector('.why').innerText")
     assert in_sheet(page, "s.querySelector('button.aibw').getAttribute('aria-expanded')") == "true"
     in_sheet(page, "s.querySelector('button.aibw').click()")
@@ -605,10 +664,9 @@ def test_runs_for_notes(page):
 
 
 # ---------- the sick plan ----------
-WHY = ("The sick plan is on because your ring showed a fever-like night (skin temperature +1.2 °C over your usual): the "
-       "deep-sleep hours and the late night run 3° cooler with more air; there is no burst at wake-up, so the bed won't "
-       "wake you if you sleep on. It ends by itself after a normal night. To go back sooner, tap “Use my regular plan” "
-       "in the bed's controls.")
+WHY = ("Last night: skin temperature +1.2 °C over your usual. So tonight: 3° cooler with more air, no burst at wake-up. It "
+       "ends by itself after a normal night, or with “Use my regular plan” in the bed's controls.")
+LEAD = "Your ring showed a fever-like night."
 SIGNS = "skin temperature +1.2 °C"
 
 
@@ -619,6 +677,7 @@ def sick_data(**run_extra) -> dict:
     for i in (2, 3):
         tonight[i].update(temp=tonight[i]["temp"] - 3, fan=tonight[i]["fan"] + 15)
     tonight[5].update(temp=tonight[4]["temp"], fan=tonight[4]["fan"])
+    run_extra.setdefault("why", LEAD)
     run_extra.setdefault("summary", "Sick plan · deep-sleep hours -3°, late night -3°")
     data = card_data(sick={"signs": {"skin": 1.2}, "since": "2026-11-27"}, schedule=program.schedule(tonight, start, end),
                      changes=[{"key": "sick", "temp": -3, "fan": 15, "why": WHY, "refs": [],
@@ -657,12 +716,13 @@ def test_sick_night_in_the_popup(page):
     assert page.evaluate(f"{pop}.querySelector('h2 .mode').title") == "On because your ring showed a fever-like night"
     assert not page.evaluate(f"!!{pop}.querySelector('h2 .aib')")
     assert page.evaluate(f"{pop}.querySelector('.sub').textContent") == "Off at 6:45 AM"
-    assert page.evaluate(f"{pop}.querySelector('.words').innerText") == WHY
+    assert page.evaluate(f"{pop}.querySelector('.lead').innerText") == LEAD
+    assert page.evaluate(f"[...{pop}.querySelectorAll('.words li')].map(e => e.textContent)") == [WHY]
     assert page.evaluate(f"{pop}.querySelectorAll('svg rect.sh-cool').length") == 3  # both night stages and the wake step
     page.evaluate(f"{SHEET}.remove()")
     # The card says the same.
     assert page.evaluate("__card.shadowRoot.querySelector('.aibw .mode').textContent") == "Sick plan"
-    assert page.evaluate("__card.shadowRoot.querySelector('.words').innerText") == WHY
+    assert page.evaluate("__card.shadowRoot.querySelector('.lead').innerText") == LEAD
 
 
 def test_sick_night_with_nothing_to_cool(page):
@@ -674,8 +734,8 @@ def test_sick_night_with_nothing_to_cool(page):
     page.clock.run_for(1500)
     pop = f"{SHEET}.shadowRoot"
     assert page.evaluate(f"{pop}.querySelector('h2 .tt').textContent") == "Sick night"
-    words = page.evaluate(f"{pop}.querySelector('.words').innerText")
-    assert words.startswith("The sick plan is on") and "Lie-in: the bed stays on until 9:00 AM" in words
+    words = page.evaluate(f"{pop}.querySelector('.words').textContent")
+    assert "The sick plan is on: your program" in words and "Lie-in: the bed stays on until 9:00 AM" in words
     page.evaluate(f"{SHEET}.remove()")
 
 

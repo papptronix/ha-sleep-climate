@@ -74,7 +74,7 @@ def test_the_sick_night_is_the_sleepers_own_program_with_four_changes():
     assert c["short"] == "Sick plan: night −3°, more air, longer warm start, no wake-up burst"
     assert "skin temperature +1.8 °C, breathing +1.9/min, lowest heart rate +12 bpm over your usual" in c["why"]
     assert "ends by itself after a normal night" in c["why"] and c["refs"] == [] and c["topics"] == []
-    assert c["why"].startswith("The sick plan is on because your ring showed") and "regular plan" in c["why"]
+    assert c["cause"] == ("is", "your ring showed a fever-like night") and "regular plan" in c["why"]
     assert sick.summary(steps) == "Sick plan · deep-sleep hours -3°, late night -3°"
 
 

@@ -90,8 +90,11 @@ def screens(browser) -> list[bytes]:
     ctx, pg = page(at=midnight, behind=CARD_ONLY)
     T.setup(pg, card={"controls": False}, states={**T.states(on=True), "climate.bed": bed},
             data=T.card_data(started=start.isoformat(), program_source="mine", summary="Late night +2°",
-                             schedule=adjusted, changes=[{"short": "Late night +2°: restless late last night",
-                                                          "refs": [STUDIES["raymann"]]}]))
+                             schedule=adjusted, why="You were restless late last night.",
+                             goal={"goal": "mornings", "last": None, "usual": 7, "lately": 10},
+                             changes=[{"short": "Late night +2°: restless late last night",
+                                       "why": "You were awake 45 min after 3 AM, so the late night runs 2° warmer.",
+                                       "refs": [STUDIES["raymann"]]}]))
     pg.clock.run_for(2500)
     pg.evaluate(f"{T.SHEET} && {T.SHEET}.remove()")
     pg.evaluate("(h) => document.getElementById('wrap').insertAdjacentHTML('afterend', h)", BELOW_CARD)
@@ -99,17 +102,15 @@ def screens(browser) -> list[bytes]:
     shots.append(pg.screenshot())
     ctx.close()
 
-    # 2. The AI biorhythm's pop-up at bedtime
+    # 2. The AI biorhythm's pop-up at bedtime: one line on why, and how the goal is going
     ctx, pg = page()
-    refs = [STUDIES["haskell"], STUDIES["raymann"]]
     T.setup(pg, data=T.card_data(
         started=start.isoformat(), ai=True, ai_mode=True, program_source="mine",
         summary="AI: Cool deep sleep, calmer late night",
         schedule=night({"warmup": (98, 40), "ease": (88, 35), "early": (78, 35), "late": (79, 40), "prewake": (84, 30)},
                        start, end),
-        note="Tonight runs slightly cooler in your deep-sleep hours [1], then a milder late night with more air to cut "
-             "the long awake spells you've had after 3 AM [2].",
-        note_refs=refs,
+        note="You had little deep sleep and long awake spells this week.",
+        goal={"goal": "awake", "last": 62, "usual": 41, "lately": None},
         changes=[{"short": "Cooler deep sleep", "why": "Your deep sleep came short on 3 of the last 5 nights.",
                   "refs": [STUDIES["haskell"]]},
                  {"short": "Calmer late night", "why": "You were awake 35-75 min after 3 AM most nights.",

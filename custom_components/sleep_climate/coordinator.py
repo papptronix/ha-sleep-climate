@@ -24,6 +24,8 @@ from .const import (
     CONF_AI_TASK,
     CONF_FAN_MAX,
     CONF_FAN_MIN,
+    CONF_GOAL,
+    CONF_GOAL_SINCE,
     CONF_LENGTH,
     CONF_MORNINGS,
     CONF_MY_PROGRAM,
@@ -193,6 +195,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "fan_max": o.get(CONF_FAN_MAX, DEFAULT_FAN_RANGE[1]) if fan else None,
             "mornings": o.get(CONF_MORNINGS) or {},
             "length": o.get(CONF_LENGTH, DEFAULT_LENGTH),
+            "goal": o.get(CONF_GOAL),
+            "goal_since": o.get(CONF_GOAL_SINCE),
             "room_temp": self.room_temp(),
             # Where the sleeper keeps turning a phase back by hand (as of today: it lets go with time).
             "comfort": learn.comfort(self.observations, self.hass.config.units.temperature_unit, dt_util.now().date()),
@@ -346,7 +350,7 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if now - dt_util.parse_datetime(a["computed"]) > AI_FRESH or a.get("settings") != self._settings_key():
             return None
         clamp = self.device.clamp
-        return dict(a, steps=[dict(s, temp=clamp(s["temp"]), normal_temp=clamp(s.get("normal_temp", s["temp"])))
+        return dict(ai_program.tidy(a), steps=[dict(s, temp=clamp(s["temp"]), normal_temp=clamp(s.get("normal_temp", s["temp"])))
                               for s in a["steps"]])
 
     def _settings_key(self) -> str:
@@ -355,7 +359,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # none), which mustn't throw away a good design.
         o = self.config_entry.options
         keep = {"normal": self.base_program()[0], "unit": self.hass.config.units.temperature_unit,
-                **{k: o.get(k) for k in (CONF_TEMP_MIN, CONF_TEMP_MAX, CONF_FAN_MIN, CONF_FAN_MAX)}}
+                **{k: o.get(k) for k in (CONF_TEMP_MIN, CONF_TEMP_MAX, CONF_FAN_MIN, CONF_FAN_MAX)},
+                **({"goal": o[CONF_GOAL]} if o.get(CONF_GOAL) else {})}
         return hashlib.sha1(json.dumps(keep, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
     def _design_key(self, nights: list[dict[str, Any]]) -> str:

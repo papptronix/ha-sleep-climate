@@ -25,6 +25,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
     TimeSelector,
 )
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_AI_PROGRAM,
@@ -32,6 +33,8 @@ from .const import (
     CONF_CLIMATE,
     CONF_FAN_MAX,
     CONF_FAN_MIN,
+    CONF_GOAL,
+    CONF_GOAL_SINCE,
     CONF_HVAC_MODE,
     CONF_LENGTH,
     CONF_MORNINGS,
@@ -54,6 +57,7 @@ from .const import (
 )
 from .devices import device_for, preferred_hvac_mode
 from .engine import program
+from .engine.goal import GOALS
 from .oura import OuraClient, OuraError
 
 KINDS = ("weekday", "weekend")
@@ -198,6 +202,7 @@ def _check_mornings(user: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
+NO_GOAL = "none"  # the goal page's first choice (not saved: no goal set)
 SOURCE = "source"  # the night program choice: "recommended", "mine" (your biorhythm), "ai" (CONF_AI_PROGRAM)
 
 
@@ -335,7 +340,7 @@ class OptionsFlow(OptionsFlow_):
         return dict(self.config_entry.options)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["program", "mornings", "limits", "summary"],
+        return self.async_show_menu(step_id="init", menu_options=["program", "goal", "mornings", "limits", "summary"],
                                     description_placeholders={"saved": self._saved})
 
     async def _save(self, part: str, whole: dict[str, Any] | None = None, **changes: Any) -> ConfigFlowResult:
@@ -415,6 +420,24 @@ class OptionsFlow(OptionsFlow_):
         return self.async_show_form(
             step_id="biorhythm", data_schema=vol.Schema(_program_schema(shown, unit, has_fan)),
             errors=errors, description_placeholders={"name": self.config_entry.title})
+
+    async def async_step_goal(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """What matters most to the sleeper (engine/goal.py), or nothing in particular. How it goes is measured from the
+        day it is set; choosing the same one again changes nothing."""
+        o = self._o
+        current = o.get(CONF_GOAL) or NO_GOAL
+        if user_input is not None:
+            picked = user_input.get(CONF_GOAL) or NO_GOAL
+            if picked != current:
+                o.pop(CONF_GOAL, None)
+                o.pop(CONF_GOAL_SINCE, None)
+                if picked != NO_GOAL:
+                    o.update({CONF_GOAL: picked, CONF_GOAL_SINCE: dt_util.now().date().isoformat()})
+            return await self._save("Goal", o)
+        return self.async_show_form(
+            step_id="goal", description_placeholders={"name": self.config_entry.title},
+            data_schema=vol.Schema({vol.Required(CONF_GOAL, default=current): SelectSelector(SelectSelectorConfig(
+                options=[NO_GOAL, *GOALS], translation_key="goal", mode=SelectSelectorMode.LIST))}))
 
     async def async_step_mornings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         o = self._o

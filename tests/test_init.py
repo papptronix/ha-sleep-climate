@@ -229,7 +229,7 @@ async def test_switch_off_turns_bed_off(hass: HomeAssistant, entry, freezer: Fro
 
 async def test_settings_menu(hass: HomeAssistant, entry) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] == "menu" and result["menu_options"] == ["program", "mornings", "limits", "summary"]
+    assert result["type"] == "menu" and result["menu_options"] == ["program", "goal", "mornings", "limits", "summary"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     assert result["step_id"] == "program" and [str(k) for k in result["data_schema"].schema] == ["source"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "mine"})
@@ -802,9 +802,10 @@ async def test_lie_in_start(hass: HomeAssistant, entry, freezer: FrozenDateTimeF
     assert data["schedule"][0]["key"] == "warmup" and data["schedule"][-1]["key"] == "wake"
     assert data["normal_schedule"][-1]["end"] == data["schedule"][-1]["end"] == data["end"]
     lie = [c for c in data["changes"] if c.get("key") == "lie_in"]
-    assert lie and "10 min before your 8:00 AM wake-up" in lie[0]["short"] and not lie[0]["refs"]
+    assert lie and "10 min before your 8:00 AM wake-up" in lie[0]["why"] and not lie[0]["refs"]
+    assert lie[0]["short"].startswith("A lie-in: your usual ")
     run = {**data, "plan_used": False}
-    assert "too little time for a night" in summary.prompt("Alex", run, "°F", "English")
+    assert "- Started 10 min before your 8:00 AM wake-up" in summary.prompt("Alex", run, "°F", "English")
 
 
 async def test_oura_history_saved(hass: HomeAssistant, entry, aioclient_mock: AiohttpClientMocker,
@@ -900,8 +901,8 @@ async def test_your_biorhythm_is_kept_while_recommended_runs(hass: HomeAssistant
 
 
 async def test_recommended_night_note_explains_its_shape(hass: HomeAssistant, entry) -> None:
-    """On the recommended program the AI note says what its shape does (with a study for each part), rather than
-    that tonight "matches" it."""
+    """On the recommended program the AI note says what its shape does, rather than that tonight "matches" it; the
+    studies for its parts stand under "Why"."""
     from homeassistant.core import SupportsResponse
 
     for svc in ("set_temperature", "set_fan_mode", "set_hvac_mode"):
@@ -915,7 +916,11 @@ async def test_recommended_night_note_explains_its_shape(hass: HomeAssistant, en
     await hass.async_block_till_done(wait_background_tasks=True)
     text = ai[0].data["instructions"]
     assert "what its shape does" in text and "say so in one sentence" not in text
-    assert "the recommended program (dashed)" in text and "[1]" in text and "[3]" in text  # studies for its parts
+    assert "the recommended program (dashed)" in text
+    phase = hass.states.get("sensor.sleep_climate_alex_phase")
+    assert phase.attributes["note"] == "A warm start helps you fall asleep."  # no study numbers in the line
+    run = entry.runtime_data.runner.run
+    assert len(run["basis"]) >= 3 and run["changes"] == [] and run["note_refs"] == run["basis"]
 
 
 async def test_bed_room_sensor_is_the_default(hass: HomeAssistant, entry) -> None:

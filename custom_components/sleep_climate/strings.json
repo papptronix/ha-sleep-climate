@@ -113,6 +113,7 @@
         "title": "Settings",
         "menu_options": {
           "program": "Night program",
+          "goal": "Goal",
           "mornings": "Mornings",
           "limits": "Limits",
           "summary": "Pop-up and AI"
@@ -124,6 +125,13 @@
         "description": "Choose how your nights are set. The first two are fine-tuned each night with a few small, capped changes from your Oura data.\n- Recommended: a program built from the sleep studies in the library, for your kind of bed.\n- Your biorhythm: what your bed runs on an ordinary night (next page).\n- AI biorhythm: a fully custom night designed by AI each day from your Oura data and the studies, inside your limits, marked with an AI badge. It sends your last 14 nights' Oura numbers and sleep stages to your AI provider (Oura's API terms restrict giving Oura data to AI models). Your current program is its fallback and what it's compared with.{ai_state}",
         "data": {
           "source": "Night program"
+        }
+      },
+      "goal": {
+        "title": "{name}'s goal",
+        "description": "What matters most? The bed leans that way each night, a little and inside your limits, and the pop-up shows how it's going.\n\nOne goal at a time. After two weeks the pop-up compares your nights with the ones before.",
+        "data": {
+          "goal": "Goal"
         }
       },
       "mornings": {
@@ -152,7 +160,7 @@
       },
       "summary": {
         "title": "Pop-up and AI",
-        "description": "{ai_state}When a program starts, a pop-up shows tonight's program, why, and the studies behind it.\n\nAI task: writes one or two sentences in the pop-up on what changes tonight and why (only tonight's plan is sent: the steps, the changes and their reasons, the end time), and designs the night if you chose the AI biorhythm under Night program.",
+        "description": "{ai_state}When a program starts, a pop-up shows tonight's program and why, in one line; its reasons and the studies behind them are a tap away.\n\nAI task: writes the pop-up's one line on why tonight is as it is (only tonight's plan is sent: the steps, the changes and their reasons, the end time), and designs the night if you chose the AI biorhythm under Night program.",
         "data": {
           "popup": "Pop-up when a program starts",
           "popup_to": "Show the pop-up to",
@@ -224,7 +232,7 @@
       },
       "ai_confirm": {
         "title": "Send {name}'s sleep data to {provider}?",
-        "description": "⚠️ The AI biorhythm sends {name}'s sleep data to **{provider}** every day, so it can design the night:\n- the last 14 nights from Oura: bed and wake times, time to fall asleep, deep sleep, REM, time awake, efficiency, heart rate, HRV and body temperature, with your usual values over the last 60 nights (nights that looked like a fever are left out);\n- the newest 3 nights' sleep stages, 5 minutes at a time;\n- the name you entered, your program and your limits, and any phase you keep turning back by hand (as a limit, such as \"not cooler than 90°\").",
+        "description": "⚠️ The AI biorhythm sends {name}'s sleep data to **{provider}** every day, so it can design the night:\n- the last 14 nights from Oura: bed and wake times, time to fall asleep, deep sleep, REM, time awake, efficiency, heart rate, HRV and body temperature, with your usual values over the last 60 nights (nights that looked like a fever are left out);\n- the newest 3 nights' sleep stages, 5 minutes at a time;\n- the name you entered, your program, your limits and your goal, and any phase you keep turning back by hand (as a limit, such as \"not cooler than 90°\").",
         "menu_options": {
           "ai_on": "Yes, send it and turn on the AI biorhythm",
           "init": "Cancel"
@@ -272,6 +280,15 @@
         "60": "1 hour",
         "120": "2 hours",
         "wake": "Until wake-up"
+      }
+    },
+    "goal": {
+      "options": {
+        "none": "No goal in particular",
+        "asleep": "Fall asleep faster: warmer while you fall asleep",
+        "deep": "Deeper sleep: cooler deep-sleep hours",
+        "awake": "Fewer wake-ups: a late night that follows your skin temperature",
+        "mornings": "Easier mornings: a longer, warmer lead-up to waking"
       }
     }
   },

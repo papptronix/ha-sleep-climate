@@ -6,8 +6,8 @@ does the requests): two PubMed searches per topic below (most relevant ever, mos
 then one fetch of the abstracts of papers not seen before. Each paper keeps its
 first author and year, its type (review, trial, ...), title, and its conclusion (the abstract's own words, shortened).
 Each night `pick` chooses up to two papers per change tonight (six in all) from that change's topics: most relevant to
-its reasons first, stronger evidence and newer papers ahead, papers cited in the last weeks held back. The AI that
-writes the night's note gets their conclusions and cites them by number; `cite` keeps only real citations.
+its reasons first, stronger evidence and newer papers ahead, papers shown in the last weeks held back. They stand with the
+change they back, under "Why" in the pop-up. The AI that designs a night gets a few and names the ones it used.
 
 Nothing about the sleeper goes to PubMed: the searches are the fixed terms below.
 """
@@ -320,24 +320,6 @@ def prompt_lines(studies: list[dict[str, Any]]) -> str:
     return "\n".join(f"[{i}] {s['t']}, {s['kind']}: {s['finding']}" for i, s in enumerate(studies, 1))
 
 
-_CITE = re.compile(r"\s*\[(\d+(?:\s*[,;–-]\s*\d+)*)\]")
-
-
-def cite(text: str, studies: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
-    """The note with its citations renumbered 1, 2, ... in order of appearance (numbers that aren't one of tonight's
-    studies dropped), and the studies cited, in that order."""
-    order: list[int] = []
-
-    def sub(m: re.Match[str]) -> str:
-        nums = [int(x) for x in re.findall(r"\d+", m.group(1))]
-        keep = []
-        for n in nums:
-            if 1 <= n <= len(studies):
-                if n not in order:
-                    order.append(n)
-                keep.append(order.index(n) + 1)
-        return f" [{', '.join(str(k) for k in sorted(set(keep)))}]" if keep else ""
-
-    out = _CITE.sub(sub, text)
-    out = re.sub(r"\s+([.,;:!?])", r"\1", out).strip()
-    return out, [{k: studies[n - 1][k] for k in ("id", "t", "u", "kind", "year")} for n in order]
+def pmid(ref_: dict[str, Any]) -> str:
+    """The PubMed number of a study as a change carries it ({"t", "u"})."""
+    return ref_["u"].rstrip("/").rsplit("/", 1)[-1]

@@ -94,7 +94,7 @@ async def test_the_sick_night(hass: HomeAssistant, entry, aioclient_mock: Aiohtt
     phase = hass.states.get(PHASE)
     assert phase.attributes["sick"] is True and phase.attributes["plan_used"] is True
     assert [c["key"] for c in phase.attributes["changes"]] == ["sick"]
-    assert phase.attributes["changes"][0]["why"].startswith("The sick plan is on because your ring showed a fever-like night")
+    assert phase.attributes["why"] == "Your ring showed a fever-like night." and phase.attributes["goal"] is None
     assert phase.attributes["end"].startswith("2026-11-19T06:40")  # the morning is the usual one
     assert started[-1].data["sick"] is True
     assert not note and phase.attributes["note_pending"] is False  # the plan says it all: no AI note
@@ -115,7 +115,7 @@ async def test_on_by_itself_and_the_regular_plan_for_an_illness(hass: HomeAssist
     plan = hass.states.get(PLAN)
     assert plan.state.startswith("Sick plan") and plan.attributes["facts"]["fever_like_nights"] == [today.isoformat()]
     why = plan.attributes["changes"][0]["why"]
-    assert "(skin temperature +1.4 °C" in why and "ends by itself" in why and "regular plan" in why
+    assert "skin temperature +1.4 °C" in why and "ends by itself" in why and "regular plan" in why
 
     await regular(hass)
     assert status(hass)["on"] is False and not hass.states.get(PLAN).state.startswith("Sick plan")

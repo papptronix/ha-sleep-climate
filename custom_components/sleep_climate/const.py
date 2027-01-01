@@ -33,6 +33,8 @@ CONF_POPUP: Final = "popup"
 CONF_POPUP_PEOPLE: Final = "popup_people"
 CONF_POPUP_TO: Final = "popup_to"  # "starter" (default) or "people": who sees it when nobody in particular started it
 CONF_ROOM_SENSOR: Final = "room_sensor"
+CONF_GOAL: Final = "goal"  # what matters most to the sleeper (engine/goal.py GOALS); not set = no goal
+CONF_GOAL_SINCE: Final = "goal_since"  # the day it was set
 
 RULES: Final = ["best", "usual", "sleep_target", "fixed"]
 DEFAULT_LENGTH: Final = 480

@@ -14,18 +14,19 @@
 **Your bed's climate, tuned every night from your Oura ring.** For BedJet, Sleepme, Eight Sleep or any Home Assistant
 `climate` device.
 
-<p align="center"><img src="docs/screens.png" alt="Sleep Climate on a phone: the card on a dashboard (a night adjusted from Oura), the AI biorhythm pop-up, and the bed's controls with tonight's stages as a timeline" width="800"></p>
+<p align="center"><img src="docs/screens.png" alt="Sleep Climate on a phone: the card on a dashboard (a night adjusted from Oura), the AI biorhythm pop-up with one line on why and how the sleeper's goal is going, and the bed's controls with tonight's stages as a timeline" width="800"></p>
 
 ## Why Sleep Climate
 
 - ⚡ **Set up in minutes.** Install, sign in to Oura, pick your bed: a research-based program is ready to go.
 - 🌙 **One tap at bedtime.** Your whole night runs itself: warm-up, ease-down, deep sleep, late night, wake-up.
 - 💍 **Tuned by your ring.** Last night's Oura data adjusts tonight: warmer after restless nights, cooler when deep sleep runs short.
+- 🎯 **Works toward your goal.** Fall asleep faster, deeper sleep, fewer wake-ups or easier mornings: pick one, and see how it's going.
 - 🤒 **Eases off when you're ill.** After a fever-like night on your ring, a sick plan comes on by itself: a cooler night, with no wake-up burst.
 - ⏰ **Wakes you at the right moment.** It ends at your alarm, or at the time your Oura history says you wake easiest.
 - 📚 **Backed by science.** Every change cites a peer-reviewed study, from a library kept fresh from PubMed.
 - ✨ **Or let AI design it.** Switch to the AI biorhythm: a fully custom night from your Oura data, with its reasons.
-- 📈 **See why.** A chart of tonight against your normal night, with a plain-language reason for each change.
+- 📈 **See why.** A chart of tonight against your normal night and one plain line on why; each change's reason is a tap away.
 - 🧠 **Learns from you.** Keep adjusting a step and it offers to make that your normal.
 - 👥 **Two sleepers, two sides.** Each person gets their own ring, program and bed side.
 - 🔒 **Private.** Runs in your Home Assistant; your sleep data goes nowhere else unless you turn on an AI feature.
@@ -36,7 +37,7 @@ Each night has six phases: a warm-up, an ease-down while you fall asleep, the de
 warm-up before waking and a short wake burst. They come from the recommended program (built from sleep research),
 your bed's own program, or the AI biorhythm. Each evening Sleep Climate compares your recent Oura nights with your
 own baseline (the last 60 nights) and makes a few small, capped changes. Each change comes from a published study on
-temperature and sleep. The program always ends at your wake-up time, which can also come from your Oura history.
+temperature and sleep. If you picked a [goal](#goals), the night also leans a little toward it. The program always ends at your wake-up time, which can also come from your Oura history.
 
 ## Supported devices
 
@@ -85,8 +86,8 @@ icon_hold_action:
 ```
 
 1. **Tap it at bedtime.** Tonight's program starts, and a pop-up shows it on your phone: a small chart of tonight
-   against your normal program, what changes and why (written by AI if you pick one in the settings), the studies
-   behind it, and tonight's steps. Tap OK and go to sleep.
+   against your normal program, one line on why, and how your [goal](#goals) is going if you picked one. **Why** opens
+   the reason for each change with its studies, and tonight's steps. Tap OK and go to sleep.
 2. **Press and hold it** for the bed's controls: temperature − / +, fan − / + (or the bed's own fan modes), its modes
    and presets (the bed's own presets, such as Turbo), and off. During a program a change holds for the step
    running now, and the sheet says when the program takes over again; **Hold** keeps it as it is for the rest of the
@@ -107,15 +108,39 @@ the program runs shows it once.
 You can also start the program from an automation (for example when the bedroom TV turns off) or a voice assistant:
 it's an ordinary switch.
 
-### Pop-up and AI note
+### Goals
 
-Pick an **AI task** in the settings (any provider you've set up in Home Assistant: OpenAI, Anthropic, Google, a local
-model) and the pop-up adds one or two sentences on what changes tonight and why. The note is written in the
-background and never holds up the bed; without an AI task, or if it doesn't answer within 30 seconds, the plan's own
-short lines are shown. Only tonight's plan is sent: the steps against your normal program, the changes and their
-reasons, the end time, the sleeper's name as you entered it, and tonight's studies (below). The note backs its reasons
-with those studies, citing them as small linked numbers with the list underneath. The pop-up can be turned off in the
-same settings.
+Pick the one thing that matters most to you under **Settings → Goal**. The bed leans that way each night, a little, and
+the pop-up shows how it's going. Each sleeper has their own goal, or none.
+
+| Goal | The bed leans | What the pop-up shows |
+|---|---|---|
+| **Fall asleep faster** | 2 °F (1 °C) warmer while you fall asleep (Kräuchi 1999; Raymann 2005) | minutes to fall asleep |
+| **Deeper sleep** | deep-sleep hours 2 °F cooler, a little more air (Haskell 1981; Okamoto-Mizuno 2012) | minutes of deep sleep |
+| **Fewer wake-ups** | the late night, by last night's skin temperature and the bedroom: 2 °F cooler with more air when you or the room ran warm (Tsuzuki 2008), otherwise 1 °F warmer with less (Raymann 2008) | minutes awake between falling asleep and waking up |
+| **Easier mornings** | 2 °F warmer before waking, for 15 minutes longer (Tassi & Muzet 2000) | how many of 14 mornings started from light sleep |
+
+- **How it's going.** The pop-up shows last night against your usual (the median of up to 60 nights before you set the
+  goal): *"62 min awake · usually 41"*. After two weeks with the goal it compares the newest 14 nights with the nights
+  before: *"38 min awake lately · was 50"*. The numbers are shown as they are, also when they got worse. They can't say
+  why: a new routine, the season or a baby shows in them as well.
+- **It stays small.** A lean doesn't add up with a nightly change the same way (the larger one applies), stays inside
+  your limits, and leaves a phase alone that you keep turning back by hand. With the AI biorhythm, the AI gets your goal
+  and decides itself where to lean. On a [sick night](#sick-plan) the goal rests.
+- **It is a preference, not a proven rule.** The leans come from the studies named above. Unlike the nightly changes
+  [below](#what-changes-and-why) they weren't checked on past nights.
+
+### The pop-up's one line
+
+The pop-up has one line on why tonight is as it is, like *"You woke a lot last night and the bedroom is cool."*
+Everything else waits behind **Why**: a reason for each change with the studies behind it, and tonight's steps. The pop-up
+can be turned off under **Settings → Pop-up and AI**.
+
+Pick an **AI task** there (any provider you've set up in Home Assistant: OpenAI, Anthropic, Google, a local model) and
+the AI writes that line, in your language. It is written in the background and never holds up the bed; without an AI
+task, or if it doesn't answer within 30 seconds or writes more than one line, the plan's own line is shown. Only
+tonight's plan is sent: the steps against your normal program, the changes and their reasons, the end time and the
+sleeper's name as you entered it.
 
 ### AI biorhythm (optional)
 
@@ -123,15 +148,16 @@ Under **Settings → Night program**, choose **AI biorhythm** (it needs an AI ta
 instead of the nightly rules: each step's temperature, fan speed and length, from your last 14 Oura nights (bedtimes,
 deep sleep, REM, time awake, heart rate, HRV, body temperature, and the newest three nights' sleep stages) and a
 study for each part of the night from the library below. Your own program is its starting point: it changes a phase
-only for a reason in your nights, stays within 6 °F (3.5 °C) of what you set and inside your limits, and doesn't push
+only for a reason in your nights or for your [goal](#goals), stays within 6 °F (3.5 °C) of what you set and inside your limits, and doesn't push
 a phase the way you keep turning back by hand. It designs the night once your newest Oura night is complete (and
-again when you change your program or limits), so a start doesn't wait for it; the bedroom's temperature is read when
+again when you change your program, goal or limits), so a start doesn't wait for it; the bedroom's temperature is read when
 the program starts. The night still ends at your Mornings wake-up. The pop-up and the card mark its nights with an
-**AI** badge, chart them against your normal program, and show its note and each of its reasons with the studies they
-rest on. If there's no design for your newest night yet, or it fails, your own biorhythm runs and the card says why.
+**AI** badge and chart them against your normal program, with the AI's one line on why; behind **Why** is each of its
+reasons with the studies it rests on. If there's no design for your newest night yet, or it fails, your own biorhythm
+runs and the card says why.
 While the [sick plan](#sick-plan) is on, that runs instead.
 
-This sends your recent Oura numbers to your AI provider, so it is off by default and up to you: choosing it shows a
+This sends your recent Oura numbers and your goal to your AI provider, so it is off by default and up to you: choosing it shows a
 warning first, naming the provider (for example Claude, from your AI task's integration) and exactly what is sent, and
 it only turns on after a yes. Nights that looked like a fever are left out of what is sent. Oura's API agreement also
 restricts giving Oura data to AI models.
@@ -148,7 +174,7 @@ changed in up to three places.
 | Warm-up | a short burst that your program then eases off from lasts 20 minutes | Chills come first |
 
 Falling asleep and the phase before waking stay as you set them, and the night ends at your usual time. While it is
-on it replaces the nightly changes and the AI's night; no AI note is written, and nothing is learned from what you
+on it replaces the nightly changes and the AI's night; no AI line is written, and nothing is learned from what you
 change by hand.
 
 **On and off.** It follows your newest night: on after a fever-like one, off again after a normal one. A night counts
@@ -185,7 +211,7 @@ chart: true      # optional: false shows just the status and the controls
 ```
 
 It shows the chart (warmer or cooler steps shaded and labelled; before you start, the program you'd get if you
-started now), the reasons with their studies, the steps, the same controls as the hold sheet, and a ⚙︎ button to the
+started now), the line on why, your goal, the reasons and steps behind **Why**, the same controls as the hold sheet, and a ⚙︎ button to the
 settings (admins). Any card can open the controls sheet with
 `tap_action: {action: fire-dom-event, sleep_climate_controls: switch.…}`. Put the same in a tile's `hold_action` and
 press and hold opens the sheet on it like on the Night program tile (handy for a tile shown while the bed runs without
@@ -198,12 +224,13 @@ saves it and brings you back to the list; close the window when you're done.
 - **Night program:** the recommended program (from sleep research), your biorhythm (your bed's usual program, phase
   by phase), or the AI biorhythm (a fully custom night from your Oura data; offered once an AI task is set up, and it
   asks before sending anything). The first two are fine-tuned each night from Oura.
+- **Goal:** the one thing that matters most to you, or none ([Goals](#goals)).
 - **Mornings:** how weekdays and weekends end (below).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, a
   bedroom temperature sensor (left empty, the bed's own room sensor if it has one, like a BedJet's ambient
   temperature).
 - **Pop-up and AI:** the pop-up on or off, who sees it (the person who started it; for automations and voice
-  assistants, everyone or the people you pick), and the AI task (optional) for the AI note and the AI biorhythm.
+  assistants, everyone or the people you pick), and the AI task (optional) for the pop-up's line and the AI biorhythm.
 
 Changes apply from the next start; a program that is running carries on.
 
@@ -227,8 +254,8 @@ Nothing is noted on a held night or a sick night. Tonight's plan keeps adjusting
 | Entity | |
 |---|---|
 | `switch.…_night_program` | On while tonight's program runs. Off ends it and switches the bed off. Attributes `run_length` (the last Runs for pick: minutes or `wake`) and `turns_off_at` (when a run without a program ends); during a program also `sick` (it is a sick night). |
-| `sensor.…_tonight_s_plan` | Tonight's plan in a few words. Its attributes hold the steps, the changes with reasons and references, and the data behind them; and while your ring says you're ill, `sick_plan`: `on` (false: you went back to your regular plan), `signs` (what the ring showed, over your usual) and `since` (the first fever-like night). |
-| `sensor.…_phase` | The step running now. Its attributes hold tonight's timed schedule next to the normal one; while no program runs, the last run (started, ended, how it ended, summary, note). |
+| `sensor.…_tonight_s_plan` | Tonight's plan in a few words. Its attributes hold the steps, the changes with reasons and references, and the data behind them (`facts`, with how your goal is going); and while your ring says you're ill, `sick_plan`: `on` (false: you went back to your regular plan), `signs` (what the ring showed, over your usual) and `since` (the first fever-like night). |
+| `sensor.…_phase` | The step running now. Its attributes hold tonight's timed schedule next to the normal one, `why` (the pop-up's one line; the AI's, when it wrote one, is `note`) and `goal` (how it is going); while no program runs, the last run (started, ended, how it ended, summary, note). |
 | `sensor.…_program_ends` | When tonight's program ends. |
 
 **Services** (target: the Night program switch)
@@ -246,7 +273,8 @@ Nothing is noted on a held night or a sick night. Tonight's plan keeps adjusting
 **Events**
 - **`sleep_climate_started`:** the summary, tonight's schedule, the normal schedule, the changes, and `sick` (it is a
   sick night). Use it to build a notification or a chart.
-- **`sleep_climate_note`:** the AI's note for tonight, when one is written.
+- **`sleep_climate_note`:** the AI's line for tonight, when one is written (`text`), and the studies behind tonight's
+  reasons (`refs`).
 - **`sleep_climate_finished`:** fired when the program ends, with the reason: finished, switched off by hand, or the
   device couldn't be reached.
 
@@ -278,7 +306,7 @@ Weekdays and weekends each have a rule:
 
 Starting more than 15 hours before the next wake-up (a nap, or a night shift) runs your usual time in bed from the
 start. So does starting less than an hour before it (a lie-in): started at 7:50 AM with an 8:00 AM wake-up, the
-program runs its usual time in bed from 7:50, and the pop-up and the AI note say so; tap the tile again to end it
+program runs its usual time in bed from 7:50, and the pop-up says so; tap the tile again to end it
 sooner.
 
 ## The recommended program
@@ -322,7 +350,7 @@ any adjustment ran, to see whether the night that triggers it predicts the night
   the night would give half a night). "Last night" must have ended within the last 24 hours, and "the last 3 nights"
   lie within 4 days of it, so after days without the ring, old nights don't steer tonight. A fever-like night is left
   to the [sick plan](#sick-plan).
-- **No stacking:** changes the same way on one step don't add up; the largest applies. One rough night, such as an
+- **No stacking:** changes the same way on one step (a [goal](#goals)'s lean included) don't add up; the largest applies. One rough night, such as an
   illness, often trips several rules at once (raised skin temperature, low HRV, little deep sleep), and on about 10% of
   nights the old sum reached 4–6 °F. Now no night moves more than 3 °F from your normal program.
 
@@ -336,7 +364,7 @@ any adjustment ran, to see whether the night that triggers it predicts the night
 
 Temperatures follow Home Assistant's unit system.
 
-These are the studies the rules were built on. Each night's note draws on a wider, growing set:
+These are the studies the rules were built on. Each night's reasons draw on a wider, growing set:
 
 ### Tonight's studies
 
@@ -352,10 +380,8 @@ conclusion is used. The library (~100 KB) is kept in
 `.storage/sleep_climate.studies`.
 
 Each night, for each change, it picks the two studies whose findings best fit that change's reasons (stronger
-evidence and newer papers a little ahead), up to six in all. Studies cited in the last 30 days step back so others
-get their turn. The AI note gets their one-sentence findings, so a typical night adds about 200 words to its
-request and no extra requests. Only the studies the note actually cites are listed under it. Without an AI note, each
-change lists its own two studies. The searches send PubMed only fixed search terms, nothing about you, within NCBI's
+evidence and newer papers a little ahead), up to six in all. They stand with that change's reason, behind **Why**. Studies
+shown in the last 30 days step back so others get their turn. The searches send PubMed only fixed search terms, nothing about you, within NCBI's
 limit of three requests a second. Without internet access to PubMed, the studies in the table above are used. If
 the very first fill fails, it's tried again after an hour (after that, every 12 hours until it works).
 
@@ -394,7 +420,7 @@ The setup and settings screens use Home Assistant's translation files
 ([`translations/`](custom_components/sleep_climate/translations)): add `<language>.json` next to `en.json`. The words
 on the card and in the pop-ups are in one table at the top of
 [`sleep-climate-card.js`](custom_components/sleep_climate/frontend/sleep-climate-card.js): copy its `en` block under
-your language code and translate the values. Anything not translated falls back to English. The AI note is written in
+your language code and translate the values. Anything not translated falls back to English. The AI's line is written in
 Home Assistant's language already.
 
 ## Roadmap

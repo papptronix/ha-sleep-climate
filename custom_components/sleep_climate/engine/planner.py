@@ -28,6 +28,8 @@ temperature, low HRV, little deep sleep together when ill) would otherwise tripl
   wake    The end of the night, per weekday / weekend rule: a fixed time, the usual Oura wake time, the time in a
           window that most often finds them in light sleep, or a sleep amount after which their nights show little
           deep sleep and REM (Tassi & Muzet 2000; Hilditch & McHill 2019).
+  goal    The one thing the sleeper picked as mattering most (engine/goal.py): a small standing lean that way, which
+          gives way to the rules above. Not checked on past nights: a preference.
 
 Left out after that check: slow-to-fall-asleep (didn't carry over), waking early for good (the nights after weren't
 more broken; it peaks in spring, i.e. light), and warming for cool skin (cool-skin nights were the best ones).
@@ -48,8 +50,8 @@ import datetime as dt
 import statistics
 from typing import Any
 
-from . import sick as sick_plan
-from .program import NIGHT_PHASES, delta_f_to_unit
+from . import goal as goals, sick as sick_plan
+from .program import LABELS, NIGHT_PHASES, delta_f_to_unit
 
 BASELINE_NIGHTS = 60
 WAKE_NIGHTS = 45
@@ -152,9 +154,8 @@ def sleep_target(nights: list[dict[str, Any]]) -> tuple[int, str]:
             continue
         deep, rem = st.count("1") / len(st), st.count("3") / len(st)
         if deep < 0.10 and rem < 0.25:
-            return mins, (f"On your Oura nights, {mins // 60} h {mins % 60:02d} min after falling asleep you're rarely in "
-                          f"deep sleep ({deep:.0%}) or REM ({rem:.0%}): mostly light sleep, the easiest to wake from.")
-    return SLEEP_TARGET_DEFAULT, "Not enough Oura nights yet to tune it: 7 h 30 min is the default."
+            return mins, f"By then you're rarely in deep sleep ({deep:.0%}) or REM ({rem:.0%})."
+    return SLEEP_TARGET_DEFAULT, "That is the default until your own nights can tell."
 
 
 def deep_window(nights: list[dict[str, Any]]) -> float | None:
@@ -220,10 +221,8 @@ def wake_change(kind: str, end: str, burst_at: int, wf: dict[str, Any]) -> dict[
     day = "Weekday" if kind == "weekday" else "Weekend"
     return {"steps": ["prewake", "wake"], "temp": 0, "fan": 0, "minutes": 0,
             "short": f"{day}: wakes you at {ampm(burst_at)}, off at {ampm(off)}",
-            "why": (f"Of your Oura mornings still asleep at {ampm(burst_at)} ({wf['nights']}), you were in light sleep "
-                    f"{wf['light_pct']}% of the time, deep sleep {wf['deep_pct']}%, REM {wf['rem_pct']}%: the best moment "
-                    f"in your {wf['window'][0]}-{wf['window'][1]} window to be woken. The warm burst starts then; off at "
-                    f"{ampm(off)}."),
+            "why": (f"{ampm(burst_at)} finds you in light sleep most often in your {wf['window'][0]}-{wf['window'][1]} "
+                    f"window: {wf['light_pct']}% of {wf['nights']} mornings."),
             "science": INERTIA, "refs": refs_for(INERTIA), "topics": ["wake"]}
 
 
@@ -265,13 +264,14 @@ def room_shift(room: float, unit: str) -> tuple[int, str]:
     return 0, shown
 
 
-def _room_words(delta_f: int, shown: str, unit: str) -> tuple[str, str]:
+def _room_words(delta_f: int, shown: str, unit: str) -> tuple[str, str, tuple[str, str]]:
+    """(why, short, cause) for the room rule."""
     d = f"{abs(delta_f_to_unit(delta_f, unit)):g}°"
     if delta_f > 0:
         return (f"The bedroom is cool ({shown}): deep-sleep hours and late night {d} warmer.",
-                f"Night +{d}: cool bedroom ({shown})")
+                f"Night +{d}: cool bedroom ({shown})", ("is", "the bedroom is cool"))
     return (f"The bedroom is warm ({shown}): deep-sleep hours and late night {d} cooler.",
-            f"Night −{d}: warm bedroom ({shown})")
+            f"Night −{d}: warm bedroom ({shown})", ("is", "the bedroom is warm"))
 
 
 def bounds(step: dict[str, Any], profile: dict[str, Any]) -> tuple[float, float]:
@@ -307,7 +307,7 @@ def held_change(key: str, text: str) -> dict[str, Any]:
     is said in place of the change it undid."""
     line = text[0].upper() + text[1:]
     return {"key": "comfort", "steps": [key], "temp": 0, "fan": 0, "minutes": 0, "why": line + ".", "science": "",
-            "short": line, "refs": [], "topics": []}
+            "short": line, "refs": [], "topics": [], "cause": ("how", f"{LABELS[key].lower()} kept where you keep setting it by hand")}
 
 
 def apply_room(steps: list[dict[str, Any]], room: float | None, profile: dict[str, Any]
@@ -333,9 +333,10 @@ def apply_room(steps: list[dict[str, Any]], room: float | None, profile: dict[st
         out.append(s)
     if not moved:
         return steps, None
-    why, short = _room_words(delta_f, shown, unit)
+    why, short, cause = _room_words(delta_f, shown, unit)
     return out, {"key": "room", "steps": ["early", "late"], "temp": moved, "fan": 0, "minutes": 0, "why": why,
-                 "science": ROOM_SCIENCE, "short": short, "refs": refs_for(ROOM_SCIENCE), "topics": ["room"]}
+                 "science": ROOM_SCIENCE, "short": short, "refs": refs_for(ROOM_SCIENCE), "topics": ["room"],
+                 "cause": cause}
 
 
 # ---------- tonight's plan ----------
@@ -355,6 +356,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
       length        minutes from the start when a morning has no time yet (and for daytime starts without data)
       room_temp     the bedroom's temperature now, in `unit` (optional: a room sensor)
       comfort       learn.comfort's result (optional): phases the sleeper keeps changing back by hand
+      goal          one of goal.GOALS (optional), and goal_since: the day it was set (ISO)
     wake: best_wake()'s result for the profile's "best" windows (computed less often: it reads 2 years of nights).
     now: the time (timezone-aware). Nights that may still be going are left out, and "last night" is told by the
          clock; without it, by the calendar day.
@@ -389,7 +391,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
     # Each rule's temperature and fan changes, per phase: applied together after the rules (see "one response").
     pending: dict[str, dict[str, list[tuple[float, int]]]] = {k: {"temp": [], "fan": []} for k in by}
 
-    def change(keys, dtemp_f=0, dmin=0, why="", science="", short="", dfan=0, topics=()):
+    def change(keys, dtemp_f=0, dmin=0, why="", science="", short="", dfan=0, topics=(), cause=None, key=None):
         dfan = dfan if has_fan else 0
         for k in keys:
             if dtemp_f:
@@ -399,8 +401,9 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
             if dmin:
                 by[k]["minutes"] += dmin
         topics = list(topics) + (["air"] if dfan else [])  # the studies tonight's note can cite (engine/studies.py)
-        changes.append({"steps": list(keys), "temp": deg(dtemp_f), "fan": dfan, "minutes": dmin, "why": why,
-                        "science": science, "short": short, "refs": refs_for(science), "topics": topics})
+        changes.append({**({"key": key} if key else {}), "steps": list(keys), "temp": deg(dtemp_f), "fan": dfan,
+                        "minutes": dmin, "why": why, "science": science, "short": short, "refs": refs_for(science),
+                        "topics": topics, "cause": cause})
 
     def air(more: str, less: str, dfan: int) -> str:
         """Wording for a fan change, only on devices with a fan."""
@@ -430,9 +433,8 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                 "latency": lat_usual,
                 "change": {"steps": ["prewake", "wake"], "temp": 0, "fan": 0, "minutes": 0,
                            "short": f"Up at {{time}}, about {target // 60} h {target % 60:02d} min after you fall asleep",
-                           "why": (f"Wake at {{time}}: about {target // 60} h {target % 60:02d} min after you'd fall asleep "
-                                   f"(you usually take {lat_usual} min), the earliest your {rule['earliest']}-"
-                                   f"{rule['latest']} window allows. " + why_sleep),
+                           "why": (f"Up at {{time}}, about {target // 60} h {target % 60:02d} min after you'd fall asleep. "
+                                   + why_sleep),
                            "science": INERTIA, "refs": refs_for(INERTIA), "topics": ["wake"]}}
         elif typ == "best" and wake and kind in wake:
             end, burst_at, wf = wake[kind]
@@ -463,6 +465,9 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                   "usual_deep": deep_med and round(deep_med), "baseline_nights": len(base)})
     if ill:
         facts["fever_like_nights"] = sorted(ill)
+    goal = profile.get("goal")
+    if going := goals.progress(goal, profile.get("goal_since"), past, last, ill):
+        facts["goal"] = going
 
     # ----- the sick plan -----
     # On after a fever-like night: the sick night instead of the rules below.
@@ -504,11 +509,10 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                                   f"skin {dev:+.1f} °C over baseline" if warm_skin else "warm bedroom")
         else:
             change(["late"], dtemp_f=bump, dfan=-5,
-                   why=f"Last night you were awake {read['late_awake']} min after the first 3 hours of sleep (usually "
-                       f"{late_med:.0f})"
-                       + (f"; {len(flagged)} of the last 3 nights" if len(flagged) >= 2 else "")
-                       + f", with your skin no warmer than usual: late night {fmt(bump)} warmer"
-                       + air("", " and fan 5% lower (less cool air over you)", -5) + ".",
+                   cause=("night", "woke a lot"),
+                   why=f"Awake {read['late_awake']} min after your first 3 hours of sleep (usually {late_med:.0f})"
+                       + (f", {len(flagged)} of the last 3 nights" if len(flagged) >= 2 else "")
+                       + f": late night {fmt(bump)} warmer" + air("", ", fan 5% lower", -5) + ".",
                    science="Gently warming the skin cuts night-time waking and early-morning awakenings, and a cool "
                            "bed disturbs sleep more than a warm one" + ("; less air draws less heat off the skin" if has_fan
                                                                          else "") + " (Raymann 2008; Haskell 1981).",
@@ -518,7 +522,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
     if deep_med is not None and len(recent) >= 2:
         m = statistics.mean([n["deep"] for n in recent])
         if m < deep_med - deep_sd:
-            change(["early"], dtemp_f=-2, dfan=5,
+            change(["early"], dtemp_f=-2, dfan=5, cause=("is", "you've had little deep sleep lately"),
                    why=f"Less deep sleep lately ({m:.0f} min, usually {deep_med:.0f}): deep-sleep hours {fmt(2)} cooler"
                        + air(", fan 5% higher", "", 5) + ".",
                    science="Deep sleep comes with the core temperature falling; early heat load cuts it"
@@ -533,8 +537,9 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         cut = 3 if dev >= 0.7 else 2
         more = (15 if dev >= 0.7 else 10) if has_fan else 0
         change(list(NIGHT_PHASES), dtemp_f=-cut,
-               why=f"Skin temperature {dev:+.1f} °C over your baseline last night: every night phase "
-                   f"{fmt(cut)} cooler" + (f", fan {more}% higher through the night" if more else "") + ".",
+               cause=("night", "ran warm and woke a lot" if restless(read) else "ran warm"),
+               why=f"Skin temperature {dev:+.1f} °C over your baseline last night: the night {fmt(cut)} cooler"
+                   + (f", fan {more}% higher" if more else "") + ".",
                science="Raised skin temperature (illness, alcohol, a late workout) means the body is shedding heat "
                        "already" + ("; airflow lowers skin temperature and wake time in a warm bed" if has_fan else "")
                        + " (Tsuzuki 2008).",
@@ -550,7 +555,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
     low = [n for n, v in (("HRV balance", contrib.get("hrv_balance")),
                           ("resting heart rate", contrib.get("resting_heart_rate"))) if v is not None and v < 60]
     if low:
-        change(["early"], dtemp_f=-1, why=f"Oura flags your {' and '.join(low)}: deep-sleep hours {fmt(1)} cooler.",
+        change(["early"], dtemp_f=-1, cause=("is", f"Oura flags your {' and '.join(low)}"), why=f"Oura flags your {' and '.join(low)}: deep-sleep hours {fmt(1)} cooler.",
                science="Heat raises the night-time heart rate (Okamoto-Mizuno 2012).",
                short=f"Deep-sleep hours −{fmt(1)}: low {' and '.join(low).replace('HRV balance', 'HRV')}",
                topics=["strain"])
@@ -562,8 +567,16 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         facts["room_temp"] = room
         delta_f, shown = room_shift(room, unit)
         if delta_f:
-            why, short = _room_words(delta_f, shown, unit)
-            change(["early", "late"], dtemp_f=delta_f, science=ROOM_SCIENCE, why=why, short=short, topics=["room"])
+            why, short, cause = _room_words(delta_f, shown, unit)
+            change(["early", "late"], dtemp_f=delta_f, science=ROOM_SCIENCE, why=why, short=short, topics=["room"],
+                   cause=cause)
+
+    # goal: a small standing lean toward what matters most to the sleeper. Last, so that a rule as large on the same
+    # phase is the one that is said.
+    wish = goals.lean(goal, by, has_fan=has_fan, skin=dev, warm_room=room_f is not None and room_f > ROOM_BAND_F[1])
+    if wish:  # (its words come after the limits: they say what is left of it)
+        change([wish["phase"]], key="goal", dtemp_f=wish["dtemp_f"], dmin=wish.get("dmin", 0), dfan=wish.get("dfan", 0),
+               science=wish["science"], topics=wish["topics"])
 
     # ----- one response -----
     # Changes the same way on a phase don't add up: the largest applies. A rough night often trips several signals of
@@ -578,10 +591,11 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                 if x:
                     by[k][field] += x[0]
                     binding.add(x[1])
-    covered = [c["short"] for i, c in enumerate(changes) if i not in binding and (c["temp"] or c["fan"])]
+    covered = [c for i, c in enumerate(changes) if i not in binding and (c["temp"] or c["fan"])]
     if covered:
-        facts["covered"] = covered  # a larger change tonight already does what these would
-        changes[:] = [c for i, c in enumerate(changes) if i in binding or not (c["temp"] or c["fan"])]
+        changes[:] = [c for c in changes if c not in covered]
+        if said := [c["short"] for c in covered if c["short"]]:
+            facts["covered"] = said  # a larger change tonight already does what these would
 
     # ----- caps -----
     # The changes stay near the sleeper's own program and inside the limits; the limits never move a setting of
@@ -595,18 +609,18 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                 held.append((s["key"], text))
                 if s["temp"] == s["normal_temp"]:
                     s["fan"] = s["normal_fan"]  # ... and the air that came with that change
+
+    # Tonight's lines say what runs: a change that no longer moves any of its phases is left out, and what was kept is
+    # said instead.
+    def acts(c: dict[str, Any]) -> bool:
+        if not (c["temp"] or c["fan"]):
+            return True
+        return any((by[k]["temp"] - by[k]["normal_temp"]) * c["temp"] > 0
+                   or ((by[k]["fan"] or 0) - (by[k]["normal_fan"] or 0)) * c["fan"] > 0 for k in c["steps"])
+
     if held:
         facts["comfort"] = [text for _, text in held]
-
-        # Tonight's lines say what runs: a change that no longer moves any of its phases is left out, and what was
-        # kept is said instead.
-        def acts(c: dict[str, Any]) -> bool:
-            if not (c["temp"] or c["fan"]):
-                return True
-            return any((by[k]["temp"] - by[k]["normal_temp"]) * c["temp"] > 0
-                       or ((by[k]["fan"] or 0) - (by[k]["normal_fan"] or 0)) * c["fan"] > 0 for k in c["steps"])
-
-        changes[:] = [c for c in changes if acts(c)]
+        changes[:] = [c for c in changes if acts(c) or c.get("key") == "goal"]
         changes.extend(held_change(key, text) for key, text in held)
     # A program that warms toward getting up keeps doing so: its phase before waking is never cooler than the late
     # night it follows. (A program whose own before-waking phase is the cooler one is left that way.)
@@ -620,15 +634,45 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
             if s["key"] in NIGHT_PHASES and s["fan"] != s["normal_fan"]:
                 lo_fan, hi_fan = min(profile["fan_min"], s["normal_fan"]), max(profile["fan_max"], s["normal_fan"])
                 s["fan"] = max(lo_fan, min(hi_fan, s["fan"]))
+    # The goal's line: what the limits and the rules left of its lean (nothing left = no line).
+    for c in [c for c in changes if c.get("key") == "goal"]:
+        s = by[wish["phase"]]
+
+        def left(field: str, now: float, own: float) -> float:
+            """How much of the lean runs: all of it where a rule pushed back (that rule's line says so), else what fits
+            inside the limits; 0 when the phase doesn't move that way."""
+            asked, moved = c[field], now - own
+            if moved * asked <= 0:
+                return 0
+            against = any(x[0] * asked < 0 for x in pending[s["key"]][field])
+            return abs(asked) if against else min(abs(asked), abs(moved))
+
+        d, f = left("temp", s["temp"], s["normal_temp"]), left("fan", s["fan"] or 0, s["normal_fan"] or 0)
+        parts = ([f"{d:g}° {'warmer' if c['temp'] > 0 else 'cooler'}"] if d else []) + (
+            [f"{c['minutes']} min longer"] if c["minutes"] else []) + (
+            [f"with {'more' if c['fan'] > 0 else 'less'} air"] if f else [])
+        if not parts:
+            changes.remove(c)
+            continue
+        what = f"{wish['name']} {' and '.join(parts[:2]) if c['minutes'] else ' '.join(parts)}"
+        c.update(temp=d if c["temp"] > 0 else -d, fan=int(f if c["fan"] > 0 else -f), cause=("goal", f"{what} {wish['aim']}"),
+                 why=f"Your goal: {what} {wish['aim']}" + (f", since {wish['because']}" if wish.get("because") else "") + ".",
+                 short=f"{what[0].upper()}{what[1:]}: your goal")
 
     # ----- timing: the deep-sleep hours end where this sleeper's nights have had most of their deep sleep -----
     # Only when tonight's deep-sleep hours are the cooler part (cooler, or as warm with more air): that's what sizing
     # them to deep sleep is for. A program that's warmer early (a sleeper who starts the night warm) keeps its own
-    # length: shortening it would cool the REM-rich later night sooner.
+    # length: shortening it would cool the REM-rich later night sooner. The small lean for a goal doesn't count: it
+    # stands every night, and for deeper sleep it would end the cooler hours early.
     d75 = deep_window(hist)
     facts["deep_75_min"] = d75
-    e, la = by["early"], by["late"]
-    cooler = e["temp"] < la["temp"] or (has_fan and e["temp"] == la["temp"] and e["fan"] > la["fan"])
+
+    def unleaned(key: str) -> tuple[float, int]:
+        off = next((c for c in changes if c.get("key") == "goal" and key in c["steps"]), {"temp": 0, "fan": 0})
+        return by[key]["temp"] - off["temp"], (by[key]["fan"] or 0) - off["fan"]
+
+    (e_temp, e_fan), (la_temp, la_fan) = unleaned("early"), unleaned("late")
+    cooler = e_temp < la_temp or (has_fan and e_temp == la_temp and e_fan > la_fan)
     if d75 is not None and not cooler:
         facts["deep_window_held"] = "the deep-sleep hours aren't cooler than the late night tonight"
     elif d75 is not None:
@@ -642,9 +686,9 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                        "done, so the REM-rich later night isn't kept cool (Haskell 1981; Okamoto-Mizuno 2012).")
             changes.append({
                 "steps": ["early", "late"], "temp": 0, "fan": 0, "minutes": mins - old,
-                "why": (f"The deep-sleep hours run {mins // 60} h {mins % 60:02d} min instead of {old // 60} h"
-                        f"{f' {old % 60:02d} min' if old % 60 else ''}: on your Oura nights three quarters of your deep "
-                        f"sleep is done about {int(d75) // 60} h {int(d75) % 60:02d} min after you fall asleep."),
+                "why": (f"Deep-sleep hours {mins // 60} h {mins % 60:02d} min instead of {old // 60} h"
+                        f"{f' {old % 60:02d} min' if old % 60 else ''}: three quarters of your deep sleep is done by then."),
+                "cause": ("how", "the deep-sleep hours end when most of your deep sleep is done"),
                 "science": science, "refs": refs_for(science), "topics": ["timing"],
                 "short": f"Deep-sleep hours {'shorter' if mins < old else 'longer'}: fits when your deep sleep happens"})
 
@@ -653,6 +697,8 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         parts += [f"{s['label'].lower()} fan {s['fan'] - s['normal_fan']:+d}%" for s in steps if s["fan"] != s["normal_fan"]]
     if by["ease"]["minutes"] != by["ease"]["normal_minutes"]:
         parts.append(f"ease-down +{by['ease']['minutes'] - by['ease']['normal_minutes']} min")
+    if by["prewake"]["minutes"] != by["prewake"]["normal_minutes"]:
+        parts.append(f"before waking +{by['prewake']['minutes'] - by['prewake']['normal_minutes']} min")
     return {
         "summary": (", ".join(parts) or "Normal")[:250],
         "for_night": today.isoformat(),

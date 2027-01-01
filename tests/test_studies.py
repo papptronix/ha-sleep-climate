@@ -127,12 +127,8 @@ def test_pick_normal_night() -> None:
     assert numbers == [[1]] and found[0]["id"] == "22738673"  # the one general study built in
 
 
-def test_cite() -> None:
-    found = [studies.ref(pid, studies.SEED[pid]) for pid in ("6165549", "22738673", "18192289")]
-    text, refs = studies.cite("Late night warmer, as cold breaks REM sleep [3]. Cooler early [1, 9] . Also [7].", found)
-    assert text == "Late night warmer, as cold breaks REM sleep [1]. Cooler early [2]. Also."
-    assert [r["id"] for r in refs] == [found[2]["id"], found[0]["id"]]
-    assert studies.cite("No studies.", found) == ("No studies.", [])
+def test_pmid() -> None:
+    assert studies.pmid({"t": "Haskell 1981", "u": "https://pubmed.ncbi.nlm.nih.gov/6165549/"}) == "6165549"
 
 
 def test_parse_gists() -> None:
@@ -191,7 +187,7 @@ async def test_refresh_pubmed_down(hass: HomeAssistant, aioclient_mock: AiohttpC
     assert found
 
 
-async def test_note_cites_tonights_studies(hass: HomeAssistant, setup_credentials, aioclient_mock,
+async def test_tonights_studies_take_turns(hass: HomeAssistant, setup_credentials, aioclient_mock,
                                            freezer: FrozenDateTimeFactory) -> None:
     from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
@@ -210,18 +206,21 @@ async def test_note_cites_tonights_studies(hass: HomeAssistant, setup_credential
                                                          "expires_at": time.time() + 10 ** 7, "type": "Bearer"}},
         options={"climate_entity": BED, "program": program.preset("warm_air", "°F"), "hvac_mode": "heat",
                  "mornings": {"weekday": {"type": "fixed", "time": "06:40"}, "weekend": {"type": "fixed", "time": "08:00"}},
-                 "length": 480, "fan_min": 20, "fan_max": 50, "ai_task_entity": "ai_task.writer"})
+                 "length": 480, "fan_min": 20, "fan_max": 50, "ai_task_entity": "ai_task.writer",
+                 "goal": "deep", "goal_since": "2026-11-10"})
     e.add_to_hass(hass)
     assert await hass.config_entries.async_setup(e.entry_id)
     await hass.async_block_till_done()
     await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert "[1] Okamoto-Mizuno & Mizuno 2012, review:" in ai[0].data["instructions"]
+    assert "PubMed" not in ai[0].data["instructions"] and "Studies" not in ai[0].data["instructions"]
     phase = hass.states.get("sensor.sleep_climate_alex_phase")
-    assert phase.attributes["note"] == "Tonight runs as normal, as a bed near thermoneutral sleeps best [1]."
-    assert [r["t"] for r in phase.attributes["note_refs"]] == ["Okamoto-Mizuno & Mizuno 2012"]
+    assert phase.attributes["note"] == "Tonight runs as normal, as a bed near thermoneutral sleeps best."
+    # The goal's lean has its studies, shown under "Why": others get their turn in the coming weeks.
+    assert "goal" in [c.get("key") for c in phase.attributes["changes"]]
+    shown = [studies.pmid(r) for r in phase.attributes["note_refs"]]
     lib: StudyLibrary = hass.data[DOMAIN]["studies"]
-    assert lib.data["cited"][e.entry_id] == {"22738673": "2026-11-18"}
+    assert shown and lib.data["cited"][e.entry_id] == dict.fromkeys(shown, "2026-11-18")
 
 
 async def test_answer_read_to_the_end() -> None:

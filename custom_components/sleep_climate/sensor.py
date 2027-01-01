@@ -78,7 +78,7 @@ class PhaseSensor(SleepClimateEntity, SensorEntity):
         return {"temperature": step.get("temp"), "fan": step.get("fan"), "step_ends": step.get("end"),
                 **{k: run[k] for k in ("summary", "started", "end", "kind", "plan_used", "schedule",
                                         "normal_schedule", "changes")},
-                "note": run.get("note"), "note_refs": run.get("note_refs") or [],
+                "why": run.get("why"), "goal": run.get("goal"), "note": run.get("note"), "note_refs": run.get("note_refs") or [],
                 "note_pending": run.get("note_pending", False), "ai": run.get("ai", False),
                 "ai_fallback": run.get("ai_fallback"), "sick": bool(run.get("sick"))}
 
