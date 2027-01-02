@@ -134,8 +134,9 @@ def test_the_ai_is_not_shown_nights_away() -> None:
     nights = planner.nights_by_day(oura_history(TODAY))
     ready = {TODAY.isoformat(): {"temperature_deviation": 0.31}}
 
-    def prompt(gone=(), ill=()) -> str:
-        return ai_program.prompt("Alex", nights, ready, PROFILE, [], "en", ill=set(ill), away=set(gone))
+    def prompt(gone=(), ill=(), later: int = 0) -> str:
+        return ai_program.prompt("Alex", nights, ready, PROFILE, [], "en", ill=set(ill), away=set(gone),
+                                 today=TODAY + dt.timedelta(days=later))
 
     plain = prompt()
     assert "another bed" not in plain and f"{ago(0)}: bed" in plain and f"{ago(0)} from" in plain
@@ -146,4 +147,6 @@ def test_the_ai_is_not_shown_nights_away() -> None:
     assert "1 recent night in another bed is not listed" in text and ago(0) not in text
     assert "Last night was one: only how their body did counts from it: HR avg" in text and "temp +0.31." in text
     assert "Last night was one" not in prompt([ago(0)], [ago(0)])  # a fever-like one: nothing of it
+    assert "Last night was one" in prompt([ago(0)], later=1)  # (not today's date yet: early in the morning)
+    assert "Last night was one" not in prompt([ago(0)], later=3)  # the ring hasn't synced since the trip
     assert "another bed" not in prompt([ago(40)])

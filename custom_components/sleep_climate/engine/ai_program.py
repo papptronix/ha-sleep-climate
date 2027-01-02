@@ -146,9 +146,9 @@ def _keep_text(profile: dict[str, Any], unit: str) -> str:
 
 
 def _away_text(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], ill: frozenset[str] | set[str],
-               away: frozenset[str] | set[str]) -> str:
-    """The nights in another bed among the newest NIGHTS: how many, and after one, how the body did ("" when there are
-    none)."""
+               away: frozenset[str] | set[str], today: dt.date | None) -> str:
+    """The nights in another bed among the newest NIGHTS: how many, and when last night was one, how the body did ("" when
+    there are none). Not when the newest night is an older one (a ring that hasn't synced since the trip)."""
     gone = [n for n in nights[-NIGHTS:] if n["day"] in away]
     if not gone:
         return ""
@@ -156,7 +156,8 @@ def _away_text(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]
     n = len(gone)
     text = ("\n1 recent night in another bed is" if n == 1 else f"\n{n} recent nights in another bed are") + (
         " not listed: read nothing into the gap.")
-    if last["day"] in away and last["day"] not in ill:
+    recent = today is not None and last["day"] >= (today - dt.timedelta(days=1)).isoformat()
+    if recent and last["day"] in away and last["day"] not in ill:
         temp = (readiness.get(last["day"]) or {}).get("temperature_deviation")
         text += (f" Last night was one: only how their body did counts from it: HR avg {last.get('hr')} lowest "
                  f"{last.get('lowest_hr')}, HRV {last.get('hrv')}"
@@ -166,10 +167,12 @@ def _away_text(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]
 
 def prompt(name: str, nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], profile: dict[str, Any],
            studies: list[dict[str, Any]], language: str, device: str = "heated and cooled air",
-           ill: frozenset[str] | set[str] = frozenset(), away: frozenset[str] | set[str] = frozenset()) -> str:
+           ill: frozenset[str] | set[str] = frozenset(), away: frozenset[str] | set[str] = frozenset(),
+           today: dt.date | None = None) -> str:
     """The request to the AI. nights: planner.nights_by_day's result (oldest first, only nights that are over);
     ill: the days of fever-like nights (engine/sick.py), which are left out of everything sent; away: those of nights in
-    another bed (engine/away.py), of which the AI only gets how many there were and, after one, the body's own numbers.
+    another bed (engine/away.py), of which the AI only gets how many there were and, when last night (as of `today`) was
+    one, the body's own numbers.
 
     The bedroom's temperature isn't in it: a design is made in the morning, and the room at bedtime is what counts
     (planner.apply_room moves the night for it when the program starts)."""
@@ -196,7 +199,7 @@ def prompt(name: str, nights: list[dict[str, Any]], readiness: dict[str, dict[st
         wake_min=int(profile["normal"][-1].get("minutes") or 0),
         normal="; ".join(_step_text(s, unit) for s in profile["normal"]),
         nights="\n".join(_night_line(n, readiness) for n in recent) or "none yet",
-        away=_away_text(nights, readiness, ill, away),
+        away=_away_text(nights, readiness, ill, away, today),
         base_n=len(base), usual=usual, hypnograms=hyp or "none",
         studies=prompt_lines(studies) if studies else "none: don't cite any",
     )

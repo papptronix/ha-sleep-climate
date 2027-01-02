@@ -484,7 +484,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                      self.hass.config.language,
                                      "heated or cooled air with a fan" if self.device.has_fan
                                      else "a heated or cooled pad or cover",
-                                     ill=set((self.ring or {}).get("flagged") or []), away=self.away_days)
+                                     ill=set((self.ring or {}).get("flagged") or []), away=self.away_days,
+                                     today=today)
             async with asyncio.timeout(AI_TIMEOUT_S):
                 resp = await self.hass.services.async_call(
                     "ai_task", "generate_data",
