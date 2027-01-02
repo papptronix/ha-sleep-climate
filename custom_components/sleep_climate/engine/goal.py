@@ -68,7 +68,7 @@ def progress(goal: str | None, since: str | None, nights: list[dict[str, Any]], 
     to say. Minutes, but for "mornings": how many of LATELY mornings started from light sleep ("last" stays None).
 
     since: the day the goal was set (ISO); nights: oldest first, only ones that are over; last: last night, if it is a
-    recent one; ill: days of fever-like nights, which say nothing about an ordinary night."""
+    recent one; ill: days that say nothing about an ordinary night here (fever-like nights, nights away)."""
     if goal not in GOALS:
         return None
     seen = [(n["day"], v) for n in nights if n["day"] not in ill and (v := _value(goal, n)) is not None]

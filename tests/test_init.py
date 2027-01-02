@@ -229,7 +229,8 @@ async def test_switch_off_turns_bed_off(hass: HomeAssistant, entry, freezer: Fro
 
 async def test_settings_menu(hass: HomeAssistant, entry) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] == "menu" and result["menu_options"] == ["program", "goal", "mornings", "limits", "summary"]
+    assert result["type"] == "menu" and result["menu_options"] == ["program", "goal", "mornings", "limits", "away",
+                                                                    "summary"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "program"})
     assert result["step_id"] == "program" and [str(k) for k in result["data_schema"].schema] == ["source"]
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "mine"})
@@ -461,7 +462,7 @@ async def test_card_data(hass: HomeAssistant, entry, hass_ws_client) -> None:
     r = msg["result"]
     assert r["title"] == "Alex" and r["climate_entity"] == BED and r["running"] is False and r["has_fan"] is True
     assert set(r["entities"]) == {"night_program", "plan", "phase", "ends"}
-    assert r["run"]["sick"] is None and r["sick_plan"] is None
+    assert r["run"]["sick"] is None and r["sick_plan"] is None and r["run"]["away"] is None
     assert r["run"]["end"].startswith("2026-11-19T06:40")  # if started now
     assert [s["key"] for s in r["run"]["schedule"]] == list(program.PHASES)
     await client.send_json_auto_id({"type": "sleep_climate/card", "entity_id": "switch.nope"})

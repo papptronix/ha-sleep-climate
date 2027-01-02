@@ -93,22 +93,28 @@ def suggestions(obs: list[dict[str, Any]], normal: list[dict[str, Any]], unit: s
     return out
 
 
-def _days_ago(night: Any, today: dt.date) -> int | None:
+def _days_ago(night: Any, today: dt.date, away: set[str] | frozenset[str]) -> int | None:
+    """Days from `night` to today, without the nights away in between."""
     try:
-        return (today - dt.date.fromisoformat(str(night))).days
+        days = (today - dt.date.fromisoformat(str(night))).days
     except ValueError:
         return None
+    return days - sum(str(night) < d <= today.isoformat() for d in away) if days > 0 else days
 
 
-def comfort(obs: list[dict[str, Any]], unit: str, today: dt.date) -> dict[str, dict[str, float]]:
+def comfort(obs: list[dict[str, Any]], unit: str, today: dt.date,
+            away: set[str] | frozenset[str] = frozenset()) -> dict[str, dict[str, float]]:
     """Per phase, where the sleeper's hand changes stop tonight's changes: {"min": t} while they keep setting it
     warmer than planned (t: the lowest they set), {"max": t} while cooler (the highest they set); both when they do
     both. "Keep": on COMFORT_NIGHTS nights or more of the last COMFORT_SPAN days, the newest at most COMFORT_FRESH days
-    ago. The planner and the AI check apply it no further than the sleeper's own program."""
+    ago. The planner and the AI check apply it no further than the sleeper's own program.
+
+    away: the days (ISO) of nights spent in another bed (engine/away.py). They don't count as time gone by: nothing can
+    be turned back in a bed nobody is in."""
     step = step_of(unit)
     out: dict[str, dict[str, float]] = {}
     for key in OBSERVED:
-        seen = [(o, _days_ago(o["night"], today)) for o in obs if o["key"] == key]
+        seen = [(o, _days_ago(o["night"], today, away)) for o in obs if o["key"] == key]
         span = [(o, ago) for o, ago in seen if ago is not None and 0 <= ago <= COMFORT_SPAN]
         held: dict[str, float] = {}
         for name, sign, pick in (("min", 1, min), ("max", -1, max)):

@@ -167,6 +167,21 @@ def test_no_goal_no_line(page, goal):
     assert not page.evaluate(f"!!{POP}.querySelector('.goal')")
 
 
+@pytest.mark.parametrize(("away", "line"), [
+    ({"nights": 5, "last": False}, "Left out: 5 nights away from home."),
+    ({"nights": 1, "last": True}, "Left out: 1 night away from home."),
+    ({"nights": 0, "last": False}, None), ({"nights": "<b>x</b>"}, None), (None, None),
+])
+def test_nights_away_are_said_behind_why(page, away, line):
+    popup(page, away=away)
+    assert "away" not in page.evaluate(f"{POP}.querySelector('.lead').innerText")  # never in the one line
+    page.evaluate(f"{POP}.querySelector('details.more > summary').click()")
+    said = page.evaluate(f"{POP}.querySelector('.ch .away')?.innerText ?? null")
+    assert said == line
+    if line:  # last of the reasons
+        assert page.evaluate(f"{POP}.querySelector('.ch').lastElementChild.className") == "away"
+
+
 def test_a_night_with_nothing_to_explain(page):
     """No reasons: nothing is called "Why", only tonight's steps are there to open."""
     popup(page, changes=[], why=None, summary="Normal")

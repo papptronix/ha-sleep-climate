@@ -262,6 +262,8 @@ class NightRunner:
             # What matters most to the sleeper, and how it is going (not on a sick night: it isn't leaned anywhere).
             "goal": (None if sick or not o.get(CONF_GOAL) else
                      (plan.get("facts") or {}).get("goal") if fresh else {"goal": o[CONF_GOAL]}),
+            # Nights in another bed that tonight leaves out: {"nights", "last": last night was one}.
+            "away": (plan.get("facts") or {}).get("away") if fresh and not sick else None,
             "index": None,
             "sent": None,  # the last step the bed really got
             "started_by": None,

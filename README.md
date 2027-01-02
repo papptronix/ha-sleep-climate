@@ -23,6 +23,7 @@
 - 💍 **Tuned by your ring.** Last night's Oura data adjusts tonight: warmer after restless nights, cooler when deep sleep runs short.
 - 🎯 **Works toward your goal.** Fall asleep faster, deeper sleep, fewer wake-ups or easier mornings: pick one, and see how it's going.
 - 🤒 **Eases off when you're ill.** After a fever-like night on your ring, a sick plan comes on by itself: a cooler night, with no wake-up burst.
+- 🧳 **Knows when you're away.** Your ring travels, your bed doesn't: nights spent elsewhere can be left out.
 - ⏰ **Wakes you at the right moment.** It ends at your alarm, or at the time your Oura history says you wake easiest.
 - 📚 **Backed by science.** Every change cites a peer-reviewed study, from a library kept fresh from PubMed.
 - ✨ **Or let AI design it.** Switch to the AI biorhythm: a fully custom night from your Oura data, with its reasons.
@@ -159,7 +160,9 @@ While the [sick plan](#sick-plan) is on, that runs instead.
 
 This sends your recent Oura numbers and your goal to your AI provider, so it is off by default and up to you: choosing it shows a
 warning first, naming the provider (for example Claude, from your AI task's integration) and exactly what is sent, and
-it only turns on after a yes. Nights that looked like a fever are left out of what is sent. Oura's API agreement also
+it only turns on after a yes. Nights that looked like a fever are left out of what is sent, and so are
+[nights away](#nights-away) if you set that up: of those the AI is told how many there were, and right after one your heart
+rate, HRV and body temperature from it. Oura's API agreement also
 restricts giving Oura data to AI models.
 
 ### Sick plan
@@ -198,6 +201,32 @@ night was clear, the next one never was (16 cases). The night before the first o
 the first evening of an illness runs as usual: change the bed by hand and tap **Hold**. The sick night is a comfort
 plan drawn from those nights and the usual course of a fever. No trial has tested it, and it is not medical advice.
 
+### Nights away
+
+Your ring comes along on a trip, this bed doesn't. Without more to go on, a week in a hotel counts like a week at home: it
+moves your usual values, and your first night back is tuned to how you slept there. Under **Settings → Nights away**, pick
+what says when you're away:
+
+| Pick | You're away |
+|---|---|
+| a person or a device tracker | when it isn't `home` (another zone is away too) |
+| a toggle or switch, a calendar, a schedule | while it is on |
+| a bed or presence sensor (`occupancy`, `presence`) | while it is off |
+
+- **What counts as a night away:** you were away for more than half of the time between going to bed and getting up. A
+  tracker that wasn't known for most of the night says nothing, and the night counts as usual.
+- **What they're left out of:** tonight's changes, your usual values and wake-up time, the best wake-up, your
+  [goal](#goals)'s numbers and the [AI biorhythm](#ai-biorhythm-optional). The three weeks a phase is
+  [left alone](#it-learns-from-you) don't run on while you're away. And the AI designs nothing until you're back.
+- **What still counts:** what is about you and not the bed. A fever-like night brings the [sick plan](#sick-plan) in any bed,
+  and a low HRV balance or resting heart rate score still cools the deep-sleep hours on your first night back.
+- **Past nights:** the last 10 days or so are filled in from Home Assistant's history when you pick something, and each
+  night is remembered from then on. An entity left out of the recorder can't be used.
+
+If your bed has an away mode without an entity for it (an Eight Sleep, say), make a **toggle** helper, pick it here, and let one
+automation or script switch both. Behind **Why**, the pop-up says how many nights of the last two weeks were left out. Nothing
+picked (the default): every night counts.
+
 ### The card (optional)
 
 If you'd rather see tonight's plan on the dashboard all the time, add the **Sleep Climate** card (loaded for you; no
@@ -226,6 +255,7 @@ saves it and brings you back to the list; close the window when you're done.
   asks before sending anything). The first two are fine-tuned each night from Oura.
 - **Goal:** the one thing that matters most to you, or none ([Goals](#goals)).
 - **Mornings:** how weekdays and weekends end (below).
+- **Nights away:** what says when you're away, so that nights in another bed aren't used ([Nights away](#nights-away)).
 - **Limits:** the night length without a wake-up time, the coolest and warmest night temperatures, the fan range, a
   bedroom temperature sensor (left empty, the bed's own room sensor if it has one, like a BedJet's ambient
   temperature).
@@ -254,7 +284,7 @@ Nothing is noted on a held night or a sick night. Tonight's plan keeps adjusting
 | Entity | |
 |---|---|
 | `switch.…_night_program` | On while tonight's program runs. Off ends it and switches the bed off. Attributes `run_length` (the last Runs for pick: minutes or `wake`) and `turns_off_at` (when a run without a program ends); during a program also `sick` (it is a sick night). |
-| `sensor.…_tonight_s_plan` | Tonight's plan in a few words. Its attributes hold the steps, the changes with reasons and references, and the data behind them (`facts`, with how your goal is going); and while your ring says you're ill, `sick_plan`: `on` (false: you went back to your regular plan), `signs` (what the ring showed, over your usual) and `since` (the first fever-like night). |
+| `sensor.…_tonight_s_plan` | Tonight's plan in a few words. Its attributes hold the steps, the changes with reasons and references, and the data behind them (`facts`, with how your goal is going and the nights away that were left out); and while your ring says you're ill, `sick_plan`: `on` (false: you went back to your regular plan), `signs` (what the ring showed, over your usual) and `since` (the first fever-like night). |
 | `sensor.…_phase` | The step running now. Its attributes hold tonight's timed schedule next to the normal one, `why` (the pop-up's one line; the AI's, when it wrote one, is `note`) and `goal` (how it is going); while no program runs, the last run (started, ended, how it ended, summary, note). |
 | `sensor.…_program_ends` | When tonight's program ends. |
 
@@ -349,7 +379,7 @@ any adjustment ran, to see whether the night that triggers it predicts the night
 - **Which nights count:** a night that ended less than 3 hours ago isn't read yet (a ring that syncs in the middle of
   the night would give half a night). "Last night" must have ended within the last 24 hours, and "the last 3 nights"
   lie within 4 days of it, so after days without the ring, old nights don't steer tonight. A fever-like night is left
-  to the [sick plan](#sick-plan).
+  to the [sick plan](#sick-plan), and [nights away](#nights-away) aren't used if you set that up.
 - **No stacking:** changes the same way on one step (a [goal](#goals)'s lean included) don't add up; the largest applies. One rough night, such as an
   illness, often trips several rules at once (raised skin temperature, low HRV, little deep sleep), and on about 10% of
   nights the old sum reached 4–6 °F. Now no night moves more than 3 °F from your normal program.

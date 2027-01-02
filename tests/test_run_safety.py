@@ -477,6 +477,7 @@ def test_the_ai_design_is_made_again_when_the_night_grows() -> None:
 
     class Fake:
         _settings_key = lambda self: "s"  # noqa: E731
+        away_days: frozenset[str] = frozenset()
         _design_key = PlanCoordinator._design_key
 
     half = {"day": "2026-11-18", "end": dt.datetime(2026, 11, 18, 2, 10, tzinfo=PST)}
@@ -484,6 +485,10 @@ def test_the_ai_design_is_made_again_when_the_night_grows() -> None:
     assert Fake()._design_key([half]) != Fake()._design_key([whole])
     assert Fake()._design_key([whole]) == Fake()._design_key([dict(whole)])
     assert Fake()._design_key([]) == "none|s"
+    # Told later that the night was spent away: it is made again without it. (A night that isn't shown changes nothing.)
+    gone = Fake()
+    gone.away_days = frozenset({"2026-11-18", "2026-06-01"})
+    assert gone._design_key([whole]) == Fake()._design_key([whole]) + "|away 2026-11-18"
 
 
 # ----- the AI's night, learning -----

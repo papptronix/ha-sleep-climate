@@ -30,6 +30,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_AI_PROGRAM,
     CONF_AI_TASK,
+    CONF_AWAY,
     CONF_CLIMATE,
     CONF_FAN_MAX,
     CONF_FAN_MIN,
@@ -57,6 +58,7 @@ from .const import (
 )
 from .devices import device_for, preferred_hvac_mode
 from .engine import program
+from .engine.away import HERE_WHEN_ON
 from .engine.goal import GOALS
 from .oura import OuraClient, OuraError
 
@@ -202,6 +204,24 @@ def _check_mornings(user: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
+AWAY_DOMAINS = ["person", "device_tracker", "input_boolean", "switch", "binary_sensor", "calendar", "schedule"]
+
+
+def _away_problem(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Why an entity can't say when the sleeper is away: a sensor of another kind (a motion sensor is off all night at home
+    too), or one without a history (the nights are read from it)."""
+    st = hass.states.get(entity_id)
+    kind = st.attributes.get("device_class") if st else None
+    if entity_id.startswith("binary_sensor.") and kind and kind not in HERE_WHEN_ON:
+        return "away_kind"
+    if "recorder" in hass.config.components:
+        from homeassistant.components.recorder import is_entity_recorded
+
+        if not is_entity_recorded(hass, entity_id):
+            return "away_history"
+    return None
+
+
 NO_GOAL = "none"  # the goal page's first choice (not saved: no goal set)
 SOURCE = "source"  # the night program choice: "recommended", "mine" (your biorhythm), "ai" (CONF_AI_PROGRAM)
 
@@ -340,7 +360,7 @@ class OptionsFlow(OptionsFlow_):
         return dict(self.config_entry.options)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["program", "goal", "mornings", "limits", "summary"],
+        return self.async_show_menu(step_id="init", menu_options=["program", "goal", "mornings", "limits", "away", "summary"],
                                     description_placeholders={"saved": self._saved})
 
     async def _save(self, part: str, whole: dict[str, Any] | None = None, **changes: Any) -> ConfigFlowResult:
@@ -448,6 +468,24 @@ class OptionsFlow(OptionsFlow_):
                 return await self._save("Mornings", **{CONF_MORNINGS: _mornings(user_input)})
         return self.async_show_form(step_id="mornings", data_schema=vol.Schema(_mornings_schema(o.get(CONF_MORNINGS))),
                                     errors=errors)
+
+    async def async_step_away(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """What says that the sleeper is away: those nights aren't used (engine/away.py). Empty: every night counts."""
+        o = self._o
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            picked = user_input.get(CONF_AWAY)
+            o.pop(CONF_AWAY, None)
+            if picked:
+                o[CONF_AWAY] = picked
+                if problem := _away_problem(self.hass, picked):
+                    errors[CONF_AWAY] = problem
+            if not errors:
+                return await self._save("Nights away", o)
+        return self.async_show_form(
+            step_id="away", errors=errors, description_placeholders={"name": self.config_entry.title},
+            data_schema=vol.Schema({vol.Optional(CONF_AWAY, description={"suggested_value": o.get(CONF_AWAY)}): EntitySelector(
+                EntitySelectorConfig(domain=AWAY_DOMAINS))}))
 
     async def async_step_summary(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The pop-up when a program starts and the AI task (for the AI note and the AI biorhythm). Without any AI

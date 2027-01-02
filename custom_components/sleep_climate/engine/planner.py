@@ -37,7 +37,8 @@ more broken; it peaks in spring, i.e. light), and warming for cool skin (cool-sk
 Which nights count. A night that ended less than 3 hours ago isn't read yet (the ring may have synced in the middle
 of it). "Last night" ended at most 24 hours ago; "the last nights" are up to three, within 4 days of it. A fever-like
 night (engine/sick.py) is the sick plan's business: it is left out of "the last nights", and while the sick plan is on
-it replaces these rules.
+it replaces these rules. A night spent away from home (engine/away.py, when the sleeper picked an entity that says so)
+isn't used at all, but for two things that are about the body and not the bed: fever-like nights and the strain rule.
 
 The changes stay within 6 °F (3.5 °C) of the sleeper's own program, and inside the temperature limits and the night
 fan range; the sleeper's own settings are never moved by those limits (a program that is already outside them stays
@@ -66,6 +67,7 @@ WARM_SKIN_C = 0.15  # skin this far over baseline (Oura, °C) or more: late waki
 HOT_SKIN_C = 0.4  # last night's skin this far over baseline or more: tonight runs cooler
 SETTLE = dt.timedelta(hours=3)  # a night that ended less than this ago may still be going (a sync in the night)
 LAST_NIGHT = dt.timedelta(hours=24)  # "last night" ended at most this long ago
+AWAY_SAID = 14  # nights away are said while they are among the last this many days
 RECENT = dt.timedelta(days=4)  # "the last nights": within this of last night
 
 # The studies the rules cite, on PubMed.
@@ -342,7 +344,7 @@ def apply_room(steps: list[dict[str, Any]], room: float | None, profile: dict[st
 # ---------- tonight's plan ----------
 def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], profile: dict[str, Any],
          today: dt.date, wake: dict[str, Any] | None = None, now: dt.datetime | None = None,
-         sick: dict[str, Any] | None = None) -> dict[str, Any]:
+         sick: dict[str, Any] | None = None, away: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
     """Tonight's plan for one sleeper.
 
     profile:
@@ -362,19 +364,23 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
          clock; without it, by the calendar day.
     sick: the sick plan is on tonight ({"signs", "since"}): the sick night (engine/sick.py)
           instead of the rules.
+    away: the days (ISO) of the nights spent in another bed (engine/away.py).
     """
     unit = profile.get("unit", "°F")
     has_fan = profile.get("fan_min") is not None and all(s.get("fan") is not None for s in profile["normal"])
     if now is not None:
         nights = settled(nights, now)
-    hist = [n for n in nights if n["day"] < today.isoformat()]
-    past = [n for n in nights if n["day"] <= today.isoformat()]
-    last = last_night(past, today, now)
-    # A fever-like night is the sick plan's business: the rules don't read it.
-    ring = sick_plan.ring_status(past, last, readiness)
+    every = [n for n in nights if n["day"] <= today.isoformat()]
+    last = last_night(every, today, now)
+    # A fever-like night is the sick plan's business: the rules don't read it. (A fever is one in any bed.)
+    ring = sick_plan.ring_status(every, last, readiness)
     ill = set(ring["flagged"])
+    # Everything else is told from the nights in this bed. After a night away only its strain is read (`read`).
+    past = [n for n in every if n["day"] not in away]
+    hist = [n for n in past if n["day"] < today.isoformat()]
     read = None if last is None or last["day"] in ill else last
-    recent = [n for n in past[-3:] if read is not None and read["end"] - n["end"] <= RECENT and n["day"] not in ill]
+    here = None if read is None or read["day"] in away else read
+    recent = [n for n in past[-3:] if here is not None and here["end"] - n["end"] <= RECENT and n["day"] not in ill]
     base = [n for n in hist[-BASELINE_NIGHTS:] if not last or n["day"] != last["day"]]
     steps = [dict(s, normal_temp=s["temp"], normal_fan=s.get("fan"), normal_minutes=s["minutes"]) for s in profile["normal"]]
     by = {s["key"]: s for s in steps}
@@ -465,8 +471,11 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
                   "usual_deep": deep_med and round(deep_med), "baseline_nights": len(base)})
     if ill:
         facts["fever_like_nights"] = sorted(ill)
+    since = (today - dt.timedelta(days=AWAY_SAID)).isoformat()
+    if left_out := [n["day"] for n in every if n["day"] in away and n["day"] > since]:
+        facts["away"] = {"nights": len(left_out), "last": bool(last) and last["day"] in away}
     goal = profile.get("goal")
-    if going := goals.progress(goal, profile.get("goal_since"), past, last, ill):
+    if going := goals.progress(goal, profile.get("goal_since"), past, None if last and last["day"] in away else last, ill):
         facts["goal"] = going
 
     # ----- the sick plan -----
@@ -488,6 +497,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
     contrib = r.get("contributors") or {}
     facts.update({"temp_deviation": dev, "temp_trend": trend, "readiness": r.get("score"),
                   "hrv_balance": contrib.get("hrv_balance"), "resting_hr_score": contrib.get("resting_heart_rate")})
+    skin = dev if here else None  # (after a night away: another bed's warmth)
     room = profile.get("room_temp")
     room_f = None if room is None else (room if unit == "°F" else room * 9 / 5 + 32)
 
@@ -500,7 +510,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         return late_med is not None and n["late_awake"] >= late_med + max(10, late_sd)
 
     flagged = [n for n in recent if restless(n)]
-    if read and restless(read):
+    if here and restless(here):
         bump = 3 if len(flagged) >= 2 else 2
         warm_skin = dev is None or dev >= WARM_SKIN_C
         warm_room = room_f is not None and room_f > ROOM_BAND_F[1]
@@ -510,7 +520,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
         else:
             change(["late"], dtemp_f=bump, dfan=-5,
                    cause=("night", "woke a lot"),
-                   why=f"Awake {read['late_awake']} min after your first 3 hours of sleep (usually {late_med:.0f})"
+                   why=f"Awake {here['late_awake']} min after your first 3 hours of sleep (usually {late_med:.0f})"
                        + (f", {len(flagged)} of the last 3 nights" if len(flagged) >= 2 else "")
                        + f": late night {fmt(bump)} warmer" + air("", ", fan 5% lower", -5) + ".",
                    science="Gently warming the skin cuts night-time waking and early-morning awakenings, and a cool "
@@ -533,12 +543,12 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
     # temp: last night's skin temperature well above baseline (Oura). The night after such a night was more broken
     # for both sleepers (2,400 nights, fever-like nights left out): the whole night runs cooler. Oura's slower "trend"
     # figure isn't a trigger: with the night itself not raised, the next nights were ordinary.
-    if dev is not None and dev >= HOT_SKIN_C:
-        cut = 3 if dev >= 0.7 else 2
-        more = (15 if dev >= 0.7 else 10) if has_fan else 0
+    if skin is not None and skin >= HOT_SKIN_C:
+        cut = 3 if skin >= 0.7 else 2
+        more = (15 if skin >= 0.7 else 10) if has_fan else 0
         change(list(NIGHT_PHASES), dtemp_f=-cut,
-               cause=("night", "ran warm and woke a lot" if restless(read) else "ran warm"),
-               why=f"Skin temperature {dev:+.1f} °C over your baseline last night: the night {fmt(cut)} cooler"
+               cause=("night", "ran warm and woke a lot" if restless(here) else "ran warm"),
+               why=f"Skin temperature {skin:+.1f} °C over your baseline last night: the night {fmt(cut)} cooler"
                    + (f", fan {more}% higher" if more else "") + ".",
                science="Raised skin temperature (illness, alcohol, a late workout) means the body is shedding heat "
                        "already" + ("; airflow lowers skin temperature and wake time in a warm bed" if has_fan else "")
@@ -573,7 +583,7 @@ def plan(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], pro
 
     # goal: a small standing lean toward what matters most to the sleeper. Last, so that a rule as large on the same
     # phase is the one that is said.
-    wish = goals.lean(goal, by, has_fan=has_fan, skin=dev, warm_room=room_f is not None and room_f > ROOM_BAND_F[1])
+    wish = goals.lean(goal, by, has_fan=has_fan, skin=skin, warm_room=room_f is not None and room_f > ROOM_BAND_F[1])
     if wish:  # (its words come after the limits: they say what is left of it)
         change([wish["phase"]], key="goal", dtemp_f=wish["dtemp_f"], dmin=wish.get("dmin", 0), dfan=wish.get("dfan", 0),
                science=wish["science"], topics=wish["topics"])

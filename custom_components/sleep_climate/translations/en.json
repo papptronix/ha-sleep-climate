@@ -116,6 +116,7 @@
           "goal": "Goal",
           "mornings": "Mornings",
           "limits": "Limits",
+          "away": "Nights away",
           "summary": "Pop-up and AI"
         },
         "description": "{saved}\n\nPick a part to change. Submitting a page saves it and brings you back here; close this window when you're done."
@@ -156,6 +157,13 @@
           "fan_min": "Lowest night fan",
           "fan_max": "Highest night fan",
           "room_sensor": "Bedroom temperature sensor (empty: the bed's own, if it has one)"
+        }
+      },
+      "away": {
+        "title": "Nights away",
+        "description": "Your ring comes along on a trip, this bed doesn't. Pick what says when you're away, and the nights you spend elsewhere are left out of everything: tonight's changes, your usual values, your goal, the AI biorhythm. Only signs of a fever and strain still count, since they are about you and not the bed.\n\n- **Person or device tracker:** away when it isn't home.\n- **Toggle, switch, calendar or schedule:** away while it's on.\n- **Bed or presence sensor:** away while it's off.\n\nThe last 10 days or so are filled in from Home Assistant's history. Leave it empty and every night counts.",
+        "data": {
+          "away_entity": "Says when {name} is away"
         }
       },
       "summary": {
@@ -243,7 +251,9 @@
       "window": "The latest time must be after the earliest.",
       "program": "The program doesn't add up: check each phase's temperature, fan and minutes.",
       "ai_program_needs_task": "The AI biorhythm (Night program) needs an AI task.",
-      "pick_people": "Pick at least one person, or choose the first option."
+      "pick_people": "Pick at least one person, or choose the first option.",
+      "away_kind": "This sensor can't tell when you're away. Pick a person, a toggle, a calendar, or a bed or presence sensor.",
+      "away_history": "Home Assistant keeps no history of this entity (it is left out of the recorder), so past nights can't be told. Pick another one."
     }
   },
   "selector": {

@@ -7,8 +7,9 @@ a phase only for a reason in the data, and stays within 6 °F (3.5 °C) of it in
 drifted 5 to 15 °F from what the sleeper set by hand every evening.) Their goal, if they picked one (engine/goal.py), is
 what it leans the night toward. It is told which signals carry over to the next
 night and which don't, and where the sleeper keeps turning a phase back by hand (as a limit on that phase: "ease not
-cooler than 90"; not the nights or what they set). Fever-like nights (engine/sick.py) are left out of what it is
-sent: they say nothing about an ordinary night.
+cooler than 90"; not the nights or what they set). Fever-like nights (engine/sick.py) and nights in another bed
+(engine/away.py) are left out of what it is sent: they say nothing about an ordinary night in this one. After a night away
+it gets that night's heart rate, HRV and body temperature alone.
 
 Pure Python (no Home Assistant imports). `prompt` writes the request; `parse` checks the answer: the six phases in
 order; every temperature a finite number near the bed's range (an answer in the wrong unit or far outside it is
@@ -63,7 +64,7 @@ Limits (stay inside them): temperature {tmin}-{tmax}{unit}{fanlimits}; minutes: 
 
 Their nights (newest last; times are local; minutes; HR in bpm; HRV in ms; temp = Oura's body temperature deviation \
 from their normal, in °C):
-{nights}
+{nights}{away}
 Usual over the last {base_n} nights: {usual}
 The newest nights' sleep stages, one character per 5 minutes from getting into bed (1 deep, 2 light, 3 REM, 4 awake):
 {hypnograms}
@@ -144,17 +145,37 @@ def _keep_text(profile: dict[str, Any], unit: str) -> str:
     return f" They keep turning these back by hand, so: {'; '.join(parts)}." if parts else ""
 
 
+def _away_text(nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], ill: frozenset[str] | set[str],
+               away: frozenset[str] | set[str]) -> str:
+    """The nights in another bed among the newest NIGHTS: how many, and after one, how the body did ("" when there are
+    none)."""
+    gone = [n for n in nights[-NIGHTS:] if n["day"] in away]
+    if not gone:
+        return ""
+    last = nights[-1]
+    n = len(gone)
+    text = ("\n1 recent night in another bed is" if n == 1 else f"\n{n} recent nights in another bed are") + (
+        " not listed: read nothing into the gap.")
+    if last["day"] in away and last["day"] not in ill:
+        temp = (readiness.get(last["day"]) or {}).get("temperature_deviation")
+        text += (f" Last night was one: only how their body did counts from it: HR avg {last.get('hr')} lowest "
+                 f"{last.get('lowest_hr')}, HRV {last.get('hrv')}"
+                 + (f", temp {temp:+.2f}" if isinstance(temp, (int, float)) else "") + ".")
+    return text
+
+
 def prompt(name: str, nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]], profile: dict[str, Any],
            studies: list[dict[str, Any]], language: str, device: str = "heated and cooled air",
-           ill: frozenset[str] | set[str] = frozenset()) -> str:
+           ill: frozenset[str] | set[str] = frozenset(), away: frozenset[str] | set[str] = frozenset()) -> str:
     """The request to the AI. nights: planner.nights_by_day's result (oldest first, only nights that are over);
-    ill: the days of fever-like nights (engine/sick.py), which are left out of everything sent.
+    ill: the days of fever-like nights (engine/sick.py), which are left out of everything sent; away: those of nights in
+    another bed (engine/away.py), of which the AI only gets how many there were and, after one, the body's own numbers.
 
     The bedroom's temperature isn't in it: a design is made in the morning, and the room at bedtime is what counts
     (planner.apply_room moves the night for it when the program starts)."""
     unit = profile.get("unit", "°F")
     has_fan = profile.get("fan_min") is not None
-    well = [n for n in nights if n["day"] not in ill]
+    well = [n for n in nights if n["day"] not in ill and n["day"] not in away]
     recent = well[-NIGHTS:]
     base = well[-BASELINE:]
     usual = ", ".join(f"{k} {_r(_median([n[k] for n in base]))}" for k in
@@ -175,6 +196,7 @@ def prompt(name: str, nights: list[dict[str, Any]], readiness: dict[str, dict[st
         wake_min=int(profile["normal"][-1].get("minutes") or 0),
         normal="; ".join(_step_text(s, unit) for s in profile["normal"]),
         nights="\n".join(_night_line(n, readiness) for n in recent) or "none yet",
+        away=_away_text(nights, readiness, ill, away),
         base_n=len(base), usual=usual, hypnograms=hyp or "none",
         studies=prompt_lines(studies) if studies else "none: don't cite any",
     )

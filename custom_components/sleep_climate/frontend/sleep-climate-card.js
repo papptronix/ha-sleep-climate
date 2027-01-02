@@ -137,6 +137,7 @@ const STRINGS = {
     usual_asleep: "Usually {n} min to fall asleep", usual_deep: "Usually {n} min deep sleep", usual_awake: "Usually {n} min awake",
     usual_mornings: "Usually {n} of 14 mornings from light sleep",
     goal_usually: "usually {n}", goal_was: "was {n}",
+    away_one: "Left out: 1 night away from home.", away_more: "Left out: {n} nights away from home.",
     cfg_entity: "Night program", cfg_name: "Name", cfg_controls: "Show the bed's controls",
     cfg_missing: "Pick a Sleep Climate night program switch (entity)",
     settings: "Settings", close: "Close", cooler: "Cooler", warmer: "Warmer", less_fan: "Less fan", more_fan: "More fan",
@@ -273,11 +274,14 @@ function goalHtml(run) {
     ? `<span>${esc(line.filter(Boolean).join(" · "))}</span>` : ""}</div></div>`;
 }
 
-// Behind "Why": each reason with its studies, then tonight's steps. Nothing is said about what stays as it was.
+// Behind "Why": each reason with its studies, the nights that were left out, then tonight's steps. Nothing is said about
+// what stays as it was.
 function whyHtml(run, unit, lang, current) {
   const rf = (refs) => (refs || []).filter((r) => r && PUBMED.test(r.u)).map((r) => ` ${refLink(r, `<span class="rf">${esc(r.t)}</span>`)}`).join("");
   const list = (run.changes || []).map((c) => `<li>${esc(c.why || c.short)}${rf(c.refs)}</li>`);
   if ((run.basis || []).length) list.push(`<li>${esc(t("rec_basis"))}${rf(run.basis)}</li>`);
+  const away = num(run.away && run.away.nights);
+  if (away) list.push(`<li class="away">${esc(t(away === 1 ? "away_one" : "away_more", { n: away }))}</li>`);
   const rows = stepsHtml(run, unit, lang, current);
   return `<details class="more"><summary>${esc(t(list.length ? "why" : "tonights_steps"))}</summary>
     ${list.length ? `<ul class="ch">${list.join("")}</ul><div class="cap2">${esc(t("tonights_steps"))}</div>` : ""}<table>${rows}</table></details>`;

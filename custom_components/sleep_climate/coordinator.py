@@ -11,17 +11,20 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
+from homeassistant.helpers.entity import get_device_class
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import (
+    AWAY_DAYS,
     BASELINE_DAYS,
     CONF_AI_PROGRAM,
     CONF_AI_TASK,
+    CONF_AWAY,
     CONF_FAN_MAX,
     CONF_FAN_MIN,
     CONF_GOAL,
@@ -42,7 +45,7 @@ from .const import (
     UPDATE_MINUTES,
 )
 from .devices import ClimateBed
-from .engine import ai_program, learn, planner, sick
+from .engine import ai_program, away, learn, planner, sick
 from .oura import OuraAuthError, OuraClient, OuraError
 
 _LOGGER = logging.getLogger(__name__)
@@ -109,6 +112,10 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._sick_store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.sick")
         self.ring: dict[str, Any] | None = None
         self._regular: dict[str, Any] = {}  # {"at": ISO, "night": the illness's newest fever-like night so far}
+        # The nights spent in another bed (engine/away.py), from the history of the entity picked in the settings, by day:
+        # {"away": bool | None, "by": the entity, "end": when that night ended}. Kept, since the recorder forgets.
+        self._away_store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.away")
+        self._away: dict[str, dict[str, Any]] = {}
         # From the runner: what the bed was set to at the end of each phase, against the plan (engine/learn.py).
         self.observations: list[dict[str, Any]] = []
 
@@ -119,6 +126,7 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.ring = saved_sick.get("ring")
         self._regular = saved_sick.get("regular") or {}  # ("override", up to 0.7, was the switch's: not read)
         self._follow_illness(dt_util.now())
+        self._away = (await self._away_store.async_load() or {}).get("nights") or {}
         saved = await self._store.async_load()
         if not saved:
             return
@@ -168,6 +176,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return "the AI failed" + (f", retry at {retry.astimezone(now.tzinfo).strftime('%I:%M %p').lstrip('0')}"
                                        if retry else "")
         nights = self._ai_inputs[0] if self._ai_inputs else []
+        if nights and nights[-1]["day"] in self.away_days and self.away_now():
+            return "designed once you're home"
         newest = dt.date.fromisoformat(nights[-1]["day"]) if nights else None
         if newest and (now.date() - newest).days >= 2:
             return f"no new Oura night since {newest.strftime('%b')} {newest.day}"
@@ -199,8 +209,81 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "goal_since": o.get(CONF_GOAL_SINCE),
             "room_temp": self.room_temp(),
             # Where the sleeper keeps turning a phase back by hand (as of today: it lets go with time).
-            "comfort": learn.comfort(self.observations, self.hass.config.units.temperature_unit, dt_util.now().date()),
+            "comfort": learn.comfort(self.observations, self.hass.config.units.temperature_unit, dt_util.now().date(),
+                                     self.away_days),
         }
+
+    # ----- nights away -----
+    @property
+    def away_days(self) -> frozenset[str]:
+        """The days (ISO) of the nights spent in another bed; none while no entity is picked."""
+        if not self.config_entry.options.get(CONF_AWAY):
+            return frozenset()
+        return frozenset(day for day, v in self._away.items() if v.get("away"))
+
+    def away_now(self) -> bool:
+        """The picked entity says the sleeper is away right now. (A bed or presence sensor can't tell: by day nobody is in
+        bed at home either.)"""
+        entity = self.config_entry.options.get(CONF_AWAY)
+        st = self.hass.states.get(entity) if entity else None
+        if st is None or st.attributes.get(ATTR_DEVICE_CLASS) in away.HERE_WHEN_ON:
+            return False
+        return away.is_away(entity, st.state) is True
+
+    async def _async_read_away(self, nights: list[dict[str, Any]], now: dt.datetime) -> None:
+        """Where the sleeper was during each of the last nights, from the recorder: asked only for nights that aren't
+        told yet (a new one, one that Oura revised, or another entity was picked). A day without a night from the ring
+        is told from midnight to 6 AM: the days at home are counted (engine/learn.py)."""
+        entity = self.config_entry.options.get(CONF_AWAY)
+        if not entity or "recorder" not in self.hass.config.components:
+            return
+        by_day = {n["day"]: n for n in nights}
+        over = {n["day"] for n in planner.settled(nights, now)}
+        todo: dict[str, tuple[dt.datetime, dt.datetime]] = {}
+        for k in range(AWAY_DAYS):
+            date = now.date() - dt.timedelta(days=k)
+            day = date.isoformat()
+            if day in by_day:
+                if day not in over:
+                    continue  # it may still be going
+                span = by_day[day]["start"], by_day[day]["end"]
+            else:
+                midnight = dt_util.start_of_local_day(date)
+                span = midnight, midnight.replace(hour=6)
+                if span[1] > now:
+                    continue
+            had = self._away.get(day) or {}
+            if had.get("by") != entity or had.get("end") != span[1].isoformat():
+                todo[day] = span
+        if not todo:
+            return
+        kind = None
+        if entity.startswith("binary_sensor."):
+            try:
+                kind = get_device_class(self.hass, entity)
+            except HomeAssistantError:
+                return  # not there (yet, after a restart): what its "on" means isn't known
+        from homeassistant.components.recorder import get_instance, history
+
+        first, last = min(a for a, _ in todo.values()), max(b for _, b in todo.values())
+        try:
+            found = await get_instance(self.hass).async_add_executor_job(partial(
+                history.state_changes_during_period, self.hass, dt_util.as_utc(first), dt_util.as_utc(last), entity,
+                no_attributes=True, include_start_time_state=True))
+        except Exception as err:  # noqa: BLE001 - asked again at the next update; those nights count until then
+            _LOGGER.warning("%s: couldn't read where %s was (%s)", self.config_entry.title, entity, err)
+            return
+        readings = [(s.last_changed, away.is_away(entity, s.state, kind)) for s in found.get(entity) or []]
+        if not readings:
+            return  # a helper made just now, say: there is nothing to tell a night by yet
+        for day, (start, end) in todo.items():
+            said = away.night(readings, start, end)
+            if said is None:  # (what the entity picked before had said still holds)
+                said = (self._away.get(day) or {}).get("away")
+            self._away[day] = {"away": said, "by": entity, "end": end.isoformat()}
+        cut = (now.date() - dt.timedelta(days=HISTORY_DAYS)).isoformat()
+        self._away = {d: v for d, v in self._away.items() if d >= cut}
+        self._away_store.async_delay_save(lambda: {"nights": self._away}, 5)
 
     # ----- the sick plan -----
     def ring_sick(self, now: dt.datetime) -> bool:
@@ -275,7 +358,7 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cut = (now.date() - dt.timedelta(days=BASELINE_DAYS)).isoformat()
         return await self.hass.async_add_executor_job(partial(
             planner.plan, [n for n in nights if n["day"] >= cut], ready, self.profile(), now.date(), self._wake,
-            now=now, sick=self.sick_tonight(now)))
+            now=now, sick=self.sick_tonight(now), away=self.away_days))
 
     async def _async_update_data(self) -> dict[str, Any]:
         now = dt_util.now()
@@ -303,12 +386,15 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._save_history()
         nights = planner.nights_by_day(list(self._sleeps.values()))
         ready_by_day = {r["day"]: r for r in ready}
+        await self._async_read_away(nights, now)
         profile = self.profile()
         windows = {k: (r["earliest"], r["latest"]) for k, r in profile["mornings"].items()
                    if r.get("type") == "best"}
         if windows and self._wake_day != today:
             burst = int(profile["normal"][-1]["minutes"] or 10)
-            self._wake = await self.hass.async_add_executor_job(planner.best_wake, nights, windows, burst)
+            gone = self.away_days
+            self._wake = await self.hass.async_add_executor_job(
+                planner.best_wake, [n for n in nights if n["day"] not in gone], windows, burst)
             self._wake_day = today
         # What the ring says (the sick plan), from the nights that are over: the newest one's verdict, which holds
         # through the hours in which the following night has ended but isn't read yet.
@@ -370,7 +456,9 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         n = nights[-1] if nights else None
         end = n.get("end") if n else None
         night = f"{n['day']}@{end.isoformat() if end else ''}" if n else "none"
-        return f"{night}|{self._settings_key()}"
+        # (Also which of the nights it is shown were away: told after a design was made, they ask for a new one.)
+        gone = self.away_days.intersection(n["day"] for n in nights[-2 * ai_program.NIGHTS:])
+        return f"{night}|{self._settings_key()}" + (f"|away {','.join(sorted(gone))}" if gone else "")
 
     def _design_if_due(self, nights: list[dict[str, Any]], readiness: dict[str, dict[str, Any]],
                        profile: dict[str, Any], today: dt.date, force: bool = False) -> None:
@@ -380,6 +468,8 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         if not force and self.ai_retry_at() and dt_util.now() < self.ai_retry_at():
             return  # it failed for this night lately: tried again in a while (or at a start)
+        if not force and nights and nights[-1]["day"] in self.away_days and self.away_now():
+            return  # still away: nobody sleeps in this bed tonight (designed once they are back, or at a start)
         self._ai_task = self.config_entry.async_create_background_task(
             self.hass, self._design(nights, readiness, profile, today, key), f"{DOMAIN} AI night")
 
@@ -394,7 +484,7 @@ class PlanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                      self.hass.config.language,
                                      "heated or cooled air with a fan" if self.device.has_fan
                                      else "a heated or cooled pad or cover",
-                                     ill=set((self.ring or {}).get("flagged") or []))
+                                     ill=set((self.ring or {}).get("flagged") or []), away=self.away_days)
             async with asyncio.timeout(AI_TIMEOUT_S):
                 resp = await self.hass.services.async_call(
                     "ai_task", "generate_data",

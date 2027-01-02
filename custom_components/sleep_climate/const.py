@@ -35,6 +35,7 @@ CONF_POPUP_TO: Final = "popup_to"  # "starter" (default) or "people": who sees i
 CONF_ROOM_SENSOR: Final = "room_sensor"
 CONF_GOAL: Final = "goal"  # what matters most to the sleeper (engine/goal.py GOALS); not set = no goal
 CONF_GOAL_SINCE: Final = "goal_since"  # the day it was set
+CONF_AWAY: Final = "away_entity"  # says when the sleeper is away: those nights aren't used (engine/away.py); not set = all are
 
 RULES: Final = ["best", "usual", "sleep_target", "fixed"]
 DEFAULT_LENGTH: Final = 480
@@ -45,6 +46,7 @@ PLAN_FRESH_HOURS: Final = 3
 HISTORY_DAYS: Final = 730  # the best-wake search reads up to 2 years of nights
 RECENT_DAYS: Final = 7  # refreshed every update
 BASELINE_DAYS: Final = 150  # nights the nightly plan looks at
+AWAY_DAYS: Final = 10  # how far back the recorder is asked where the sleeper was (it keeps 10 days unless told otherwise)
 
 EVENT_STARTED: Final = f"{DOMAIN}_started"
 EVENT_FINISHED: Final = f"{DOMAIN}_finished"
